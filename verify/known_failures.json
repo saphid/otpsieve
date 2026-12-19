@@ -1,0 +1,654 @@
+{
+ "version": 1,
+ "seed": 20261218,
+ "failures": [
+  {
+   "id": "meta/neg_noise/security_boilerplate/neg/order/invoice_due/flat/0",
+   "class": "meta/neg_noise/security_boilerplate/neg/order/invoice_due",
+   "status": "violation",
+   "reason": "'Biller code: N' is read as a login code once a footer mentions verification codes"
+  },
+  {
+   "id": "meta/neg_noise/security_boilerplate/neg/order/invoice_due/plain/0",
+   "class": "meta/neg_noise/security_boilerplate/neg/order/invoice_due",
+   "status": "violation",
+   "reason": "'Biller code: N' is read as a login code once a footer mentions verification codes"
+  },
+  {
+   "id": "meta/neg_noise/security_boilerplate/neg/promo/birthday_treat/plain/0",
+   "class": "meta/neg_noise/security_boilerplate/neg/promo/birthday_treat",
+   "status": "violation",
+   "reason": "voucher code alone on a line is returned once a footer mentions verification codes"
+  },
+  {
+   "id": "meta/noise/header_nav/pos/notion/login_code_then_warning/letters_camel6/flat/0",
+   "class": "meta/noise/header_nav/pos/notion/login_code_then_warning/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/header_nav/pos/notion/login_code_then_warning/letters_camel6/plain/0",
+   "class": "meta/noise/header_nav/pos/notion/login_code_then_warning/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/header_nav/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/header_nav/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/header_nav/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/header_nav/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/header_nav/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/header_nav/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/legal_footer/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/legal_footer/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/legal_footer/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/legal_footer/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/legal_footer/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/legal_footer/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/marketing_footer/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/letters_camel6/flat/0",
+   "class": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/letters_camel6/plain/0",
+   "class": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/lower6/flat/0",
+   "class": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/lower6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/mixed6/flat/0",
+   "class": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/mixed6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/upalnum6/flat/0",
+   "class": "meta/noise/preheader_padding/pos/notion/login_code_then_warning/upalnum6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/preheader_padding/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/security_boilerplate/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/sent_date_line/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/unrelated_numbers/pos/disney/passcode_login/num6/flat/0",
+   "class": "meta/noise/unrelated_numbers/pos/disney/passcode_login/num6",
+   "status": "violation",
+   "reason": "code found only by the sole-number pass, which gives up when the mail holds a second 6-8 digit number"
+  },
+  {
+   "id": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/unrelated_numbers/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/unrelated_numbers/pos/phrasing/code_you_requested/num6/flat/0",
+   "class": "meta/noise/unrelated_numbers/pos/phrasing/code_you_requested/num6",
+   "status": "violation",
+   "reason": "code found only by the sole-number pass, which gives up when the mail holds a second 6-8 digit number"
+  },
+  {
+   "id": "meta/noise/url_email_block/pos/notion/subject_is_body_token/letters_camel6/plain/0",
+   "class": "meta/noise/url_email_block/pos/notion/subject_is_body_token/letters_camel6",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/url_email_block/pos/notion/subject_is_body_token/letters_lower8/plain/0",
+   "class": "meta/noise/url_email_block/pos/notion/subject_is_body_token/letters_lower8",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/noise/url_email_block/pos/notion/subject_is_body_token/words4/plain/0",
+   "class": "meta/noise/url_email_block/pos/notion/subject_is_body_token/words4",
+   "status": "violation",
+   "reason": "letter-only code is found only when it is the whole body or the very first token; any other text hides it"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__action_required/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__action_required/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__registration/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__registration/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__welcome/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/code_then_explanation__welcome/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__action_required/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__action_required/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__registration/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__registration/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__welcome/num6/plain/0",
+   "class": "meta/rendering/htmlflat/pos/weak_subject/passcode_then_code__welcome/num6",
+   "status": "violation",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code; found on its own line, missed once the same HTML is flattened to one line"
+  },
+  {
+   "id": "meta/substitution/digits_then_capitalised/pos/generic/copy_paste_field/mixed8/flat/0",
+   "class": "meta/substitution/pos/generic/copy_paste_field/mixed8",
+   "status": "violation",
+   "reason": "mixed-case code that starts with 4+ digits then a capital and a lowercase letter (3059Oq) is cut to the digits by the glued-digits pass: a wrong code is returned"
+  },
+  {
+   "id": "meta/substitution/digits_then_capitalised/pos/generic/standalone_plain/mixed6/flat/0",
+   "class": "meta/substitution/pos/generic/standalone_plain/mixed6",
+   "status": "violation",
+   "reason": "mixed-case code that starts with 4+ digits then a capital and a lowercase letter (3059Oq) is cut to the digits by the glued-digits pass: a wrong code is returned"
+  },
+  {
+   "id": "meta/substitution/digits_then_capitalised/pos/linear/copy_code/mixed10/flat/0",
+   "class": "meta/substitution/pos/linear/copy_code/mixed10",
+   "status": "violation",
+   "reason": "mixed-case code that starts with 4+ digits then a capital and a lowercase letter (3059Oq) is cut to the digits by the glued-digits pass: a wrong code is returned"
+  },
+  {
+   "id": "meta/substitution/digits_then_capitalised/pos/linear/copy_code/mixed10/long/0",
+   "class": "meta/substitution/pos/linear/copy_code/mixed10",
+   "status": "violation",
+   "reason": "mixed-case code that starts with 4+ digits then a capital and a lowercase letter (3059Oq) is cut to the digits by the glued-digits pass: a wrong code is returned"
+  },
+  {
+   "id": "meta/substitution/digits_then_capitalised/pos/notion/login_code_then_warning/mixed6/flat/0",
+   "class": "meta/substitution/pos/notion/login_code_then_warning/mixed6",
+   "status": "violation",
+   "reason": "mixed-case code that starts with 4+ digits then a capital and a lowercase letter (3059Oq) is cut to the digits by the glued-digits pass: a wrong code is returned"
+  },
+  {
+   "id": "neg/ambiguity/two_bare_numbers/flat/0",
+   "class": "neg/ambiguity/two_bare_numbers",
+   "status": "fp",
+   "reason": "two different unlabelled numbers: the first is returned instead of nothing"
+  },
+  {
+   "id": "neg/ambiguity/two_bare_numbers/flat/1",
+   "class": "neg/ambiguity/two_bare_numbers",
+   "status": "fp",
+   "reason": "two different unlabelled numbers: the first is returned instead of nothing"
+  },
+  {
+   "id": "neg/ambiguity/two_bare_numbers/plain/0",
+   "class": "neg/ambiguity/two_bare_numbers",
+   "status": "fp",
+   "reason": "two different unlabelled numbers: the first is returned instead of nothing"
+  },
+  {
+   "id": "neg/ambiguity/two_bare_numbers/plain/1",
+   "class": "neg/ambiguity/two_bare_numbers",
+   "status": "fp",
+   "reason": "two different unlabelled numbers: the first is returned instead of nothing"
+  },
+  {
+   "id": "pos/decoration/markdown_heading/num6/plain/0",
+   "class": "pos/decoration/markdown_heading/num6",
+   "status": "miss",
+   "reason": "code on a '# 123456' line is rejected because of the leading #"
+  },
+  {
+   "id": "pos/decoration/markdown_heading/num6/plain/1",
+   "class": "pos/decoration/markdown_heading/num6",
+   "status": "miss",
+   "reason": "code on a '# 123456' line is rejected because of the leading #"
+  },
+  {
+   "id": "pos/edge/alnum_all_letters_by_chance",
+   "class": "pos/edge/alnum_all_letters_by_chance",
+   "status": "miss",
+   "reason": "uppercase alphanumeric code that drew no digit is rejected as a word"
+  },
+  {
+   "id": "pos/edge/alnum_all_letters_standalone",
+   "class": "pos/edge/alnum_all_letters_standalone",
+   "status": "miss",
+   "reason": "uppercase alphanumeric code that drew no digit is rejected as a word"
+  },
+  {
+   "id": "pos/edge/pin_in_year_range_standalone",
+   "class": "pos/edge/pin_in_year_range_standalone",
+   "status": "miss",
+   "reason": "4-digit code in 1990-2099 on its own line is dropped as a year"
+  },
+  {
+   "id": "pos/edge/snippet_cut_mid_code_anchored",
+   "class": "pos/edge/snippet_cut_mid_code_anchored",
+   "status": "wrong",
+   "reason": "snippet cut inside the code is anchored (high) and outranks the full code on its own body line (med)"
+  },
+  {
+   "id": "pos/edge/title_case_letters_code",
+   "class": "pos/edge/title_case_letters_code",
+   "status": "miss",
+   "reason": "Title-case letter-only code cannot be told from a word"
+  },
+  {
+   "id": "pos/generic/long_numeric/num10/flat/0",
+   "class": "pos/generic/long_numeric/num10",
+   "status": "miss",
+   "reason": "9 and 10 digit numeric codes are not a recognised shape"
+  },
+  {
+   "id": "pos/generic/long_numeric/num10/flat/1",
+   "class": "pos/generic/long_numeric/num10",
+   "status": "miss",
+   "reason": "9 and 10 digit numeric codes are not a recognised shape"
+  },
+  {
+   "id": "pos/generic/long_numeric/num9/flat/0",
+   "class": "pos/generic/long_numeric/num9",
+   "status": "miss",
+   "reason": "9 and 10 digit numeric codes are not a recognised shape"
+  },
+  {
+   "id": "pos/generic/long_numeric/num9/flat/1",
+   "class": "pos/generic/long_numeric/num9",
+   "status": "miss",
+   "reason": "9 and 10 digit numeric codes are not a recognised shape"
+  },
+  {
+   "id": "pos/notion/code_in_subject/words4/plain/0",
+   "class": "pos/notion/code_in_subject/words4",
+   "status": "miss",
+   "reason": "hyphenated-word code placed in the subject is never read"
+  },
+  {
+   "id": "pos/notion/code_in_subject/words4/plain/1",
+   "class": "pos/notion/code_in_subject/words4",
+   "status": "miss",
+   "reason": "hyphenated-word code placed in the subject is never read"
+  },
+  {
+   "id": "pos/notion/login_code_then_warning/letters_lower6/flat/0",
+   "class": "pos/notion/login_code_then_warning/letters_lower6",
+   "status": "miss",
+   "reason": "all-lowercase letter-only code before trailing text is treated as a word"
+  },
+  {
+   "id": "pos/notion/login_code_then_warning/letters_lower6/flat/1",
+   "class": "pos/notion/login_code_then_warning/letters_lower6",
+   "status": "miss",
+   "reason": "all-lowercase letter-only code before trailing text is treated as a word"
+  },
+  {
+   "id": "pos/notion/login_code_then_warning/letters_lower6/plain/0",
+   "class": "pos/notion/login_code_then_warning/letters_lower6",
+   "status": "miss",
+   "reason": "all-lowercase letter-only code before trailing text is treated as a word"
+  },
+  {
+   "id": "pos/notion/login_code_then_warning/letters_lower6/plain/1",
+   "class": "pos/notion/login_code_then_warning/letters_lower6",
+   "status": "miss",
+   "reason": "all-lowercase letter-only code before trailing text is treated as a word"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/letters_camel6/flat/0",
+   "class": "pos/notion/workspace_deletion/letters_camel6",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/letters_camel6/flat/1",
+   "class": "pos/notion/workspace_deletion/letters_camel6",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/letters_camel6/tight/0",
+   "class": "pos/notion/workspace_deletion/letters_camel6",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/letters_camel6/tight/1",
+   "class": "pos/notion/workspace_deletion/letters_camel6",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/words4/flat/0",
+   "class": "pos/notion/workspace_deletion/words4",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/words4/flat/1",
+   "class": "pos/notion/workspace_deletion/words4",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/words4/tight/0",
+   "class": "pos/notion/workspace_deletion/words4",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/notion/workspace_deletion/words4/tight/1",
+   "class": "pos/notion/workspace_deletion/words4",
+   "status": "miss",
+   "reason": "letter-only or hyphenated-word code under a repeated heading line is not recognised"
+  },
+  {
+   "id": "pos/phrasing/token_label/upalnum8/flat/0",
+   "class": "pos/phrasing/token_label/upalnum8",
+   "status": "miss",
+   "reason": "'verification token ...: CODE' has no direct anchor and the subject gives no fallback"
+  },
+  {
+   "id": "pos/phrasing/token_label/upalnum8/flat/1",
+   "class": "pos/phrasing/token_label/upalnum8",
+   "status": "miss",
+   "reason": "'verification token ...: CODE' has no direct anchor and the subject gives no fallback"
+  },
+  {
+   "id": "pos/split_digits/cells/num6/html/0",
+   "class": "pos/split_digits/cells/num6",
+   "status": "miss",
+   "reason": "one table cell per character becomes one character per line after HTML conversion"
+  },
+  {
+   "id": "pos/split_digits/cells/num6/html/1",
+   "class": "pos/split_digits/cells/num6",
+   "status": "miss",
+   "reason": "one table cell per character becomes one character per line after HTML conversion"
+  },
+  {
+   "id": "pos/split_digits/cells/upalnum6/html/0",
+   "class": "pos/split_digits/cells/upalnum6",
+   "status": "miss",
+   "reason": "one table cell per character becomes one character per line after HTML conversion"
+  },
+  {
+   "id": "pos/split_digits/cells/upalnum6/html/1",
+   "class": "pos/split_digits/cells/upalnum6",
+   "status": "miss",
+   "reason": "one table cell per character becomes one character per line after HTML conversion"
+  },
+  {
+   "id": "pos/split_digits/spans/upalnum6/html/0",
+   "class": "pos/split_digits/spans/upalnum6",
+   "status": "miss",
+   "reason": "letters and digits separated by spaces (K 7 M 9 P 2) are not a shape"
+  },
+  {
+   "id": "pos/split_digits/spans/upalnum6/html/1",
+   "class": "pos/split_digits/spans/upalnum6",
+   "status": "miss",
+   "reason": "letters and digits separated by spaces (K 7 M 9 P 2) are not a shape"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__action_required/num6/flat/0",
+   "class": "pos/weak_subject/code_then_explanation__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__action_required/num6/flat/1",
+   "class": "pos/weak_subject/code_then_explanation__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__registration/num6/flat/0",
+   "class": "pos/weak_subject/code_then_explanation__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__registration/num6/flat/1",
+   "class": "pos/weak_subject/code_then_explanation__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__welcome/num6/flat/0",
+   "class": "pos/weak_subject/code_then_explanation__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/code_then_explanation__welcome/num6/flat/1",
+   "class": "pos/weak_subject/code_then_explanation__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__action_required/num6/flat/0",
+   "class": "pos/weak_subject/passcode_then_code__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__action_required/num6/flat/1",
+   "class": "pos/weak_subject/passcode_then_code__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__registration/num6/flat/0",
+   "class": "pos/weak_subject/passcode_then_code__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__registration/num6/flat/1",
+   "class": "pos/weak_subject/passcode_then_code__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__welcome/num6/flat/0",
+   "class": "pos/weak_subject/passcode_then_code__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/passcode_then_code__welcome/num6/flat/1",
+   "class": "pos/weak_subject/passcode_then_code__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__action_required/num6/flat/0",
+   "class": "pos/weak_subject/type_into_app__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__action_required/num6/flat/1",
+   "class": "pos/weak_subject/type_into_app__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__action_required/num6/plain/0",
+   "class": "pos/weak_subject/type_into_app__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__action_required/num6/plain/1",
+   "class": "pos/weak_subject/type_into_app__action_required/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__registration/num6/flat/0",
+   "class": "pos/weak_subject/type_into_app__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__registration/num6/flat/1",
+   "class": "pos/weak_subject/type_into_app__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__registration/num6/plain/0",
+   "class": "pos/weak_subject/type_into_app__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__registration/num6/plain/1",
+   "class": "pos/weak_subject/type_into_app__registration/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__welcome/num6/flat/0",
+   "class": "pos/weak_subject/type_into_app__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__welcome/num6/flat/1",
+   "class": "pos/weak_subject/type_into_app__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__welcome/num6/plain/0",
+   "class": "pos/weak_subject/type_into_app__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  },
+  {
+   "id": "pos/weak_subject/type_into_app__welcome/num6/plain/1",
+   "class": "pos/weak_subject/type_into_app__welcome/num6",
+   "status": "miss",
+   "reason": "subject has no auth word, so the recall passes never run and only a direct anchor can find the code"
+  }
+ ]
+}

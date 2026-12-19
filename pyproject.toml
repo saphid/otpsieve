@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "otpsieve"
+version = "0.1.0"
+description = "Pull the one-time code (OTP, 2FA, verification or sign-in code) out of an email. Deterministic, stdlib-only, never stores codes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Alex Southwell" }]
+keywords = ["otp", "2fa", "verification-code", "email", "agents", "mcp", "one-time-password"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Communications :: Email",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.scripts]
+otpsieve = "otpsieve.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/saphid/otpsieve"
+Issues = "https://github.com/saphid/otpsieve/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/otpsieve"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "verify", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
