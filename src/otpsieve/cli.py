@@ -105,7 +105,7 @@ def _audit_main(argv: Sequence[str]) -> int:
     args = p.parse_args(argv)
     since = since_seconds(args.since) if args.since else None
     if args.show:
-        print(json.dumps(show(args.source, args.show, since=since), indent=1))
+        print(json.dumps(show(args.source, args.show), indent=1))
         return 0
     report = audit(args.source, since=since, limit=args.limit)
     text = dumps(report)
@@ -134,7 +134,10 @@ def _contribute_main(argv: Sequence[str]) -> int:
     p.add_argument("--expect", metavar="tN|none", help="which token is the code, or none")
     p.add_argument("--note", default="", help="one line: what kind of mail and what goes wrong")
     args = p.parse_args(argv)
-    replace = dict(r.split("=", 1) for r in args.replace if "=" in r)
+    bad = [r for r in args.replace if "=" not in r or not r.split("=", 1)[0]]
+    if bad:
+        p.error(f"--replace needs OLD=NEW, got {bad[0]!r}")
+    replace = dict(r.split("=", 1) for r in args.replace)
     with open(args.file, "rb") as fh:
         out = contribute(fh.read(), replace=replace, also=args.also, keep=args.keep, expect=args.expect,
                          note=args.note)

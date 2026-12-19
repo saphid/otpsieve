@@ -70,11 +70,11 @@ class TestExtraction(unittest.TestCase):
             "Confirm your sign-in",
             "",
             (
-                "Hi Alex,\n\n"
+                "Hi Sam,\n\n"
                 "Use the verification code below to finish signing in.\n\n"
                 "**739104**\n\n"
                 "This code expires in 10 minutes.\n"
-                "Need help? Call 555-1234 or (02) 6123 4567.\n"
+                "Need help? Call 555-1234 or (02) 5550 4567.\n"
                 "© 2026 Acme Corp, 1600 Amphitheatre Pkwy, Mountain View CA 94043.\n"
                 "Order #887766 | Total: $1234.00 | Color: #445566"
             ),
@@ -117,11 +117,11 @@ class TestExtraction(unittest.TestCase):
     def test_recall_patterns_from_mailbox_audit(self) -> None:
         # Synthetic replicas of real sender layouts found missing in the Dec 2026 mailbox audit.
         cases = [
-            ("Facebook", "31415926 is your Facebook account recovery code", "Hi Alex,", "31415926"),
+            ("Facebook", "31415926 is your Facebook account recovery code", "Hi Sam,", "31415926"),
             ("Steam", "Your Steam account: Access from new web or mobile device",
              "Here is the Steam Guard code you need to access your account: Login Code F7KQ2 If this wasn't you", "F7KQ2"),
             ("Portal", "Candidate Portal Access Code",
-             "Hello Alex, Enter the code below to access your Candidate Portal: 482913 This code expires in 5 minutes.",
+             "Hello Sam, Enter the code below to access your Candidate Portal: 482913 This code expires in 5 minutes.",
              "482913"),
             ("Stake", "Please verify your email",
              "Alternatively, manually enter this code into Stake: 572049 If you did not sign up", "572049"),
@@ -140,7 +140,7 @@ class TestExtraction(unittest.TestCase):
              "to log in again: 7F3K9 Thanks for helping us", "7F3K9"),
             ("Notion camel", "Your temporary Notion login code", "QvZkmx Never share this code with anyone.", "QvZkmx"),
             ("Greenhouse fenced", "Here's your MyGreenhouse security code",
-             "Hi ALEX, Your security code is: ******** pqowzmvt ******** Enter this code on the site.", "pqowzmvt"),
+             "Hi SAM, Your security code is: ******** pqowzmvt ******** Enter this code on the site.", "pqowzmvt"),
             ("Linear", "Login for Linear",
              "If you can't click on the link, you can also copy the verification code into your browser: K482WXQZPA",
              "K482WXQZPA"),
@@ -155,7 +155,7 @@ class TestExtraction(unittest.TestCase):
             ("Notion words", "Your temporary Notion login code is", "zuro-kip-vetla-mosk", "zuro-kip-vetla-mosk"),
             ("Notion letters", "Your code to verify your workspace deletion", "QvzKmx", "QvzKmx"),
             ("MyGreenhouse", "Here's your MyGreenhouse security code",
-             "Hi ALEX, Your security code is:\n********\nqmvbtzra\n********\nEnter this code on the site.", "qmvbtzra"),
+             "Hi SAM, Your security code is:\n********\nqmvbtzra\n********\nEnter this code on the site.", "qmvbtzra"),
             ("Disney+", "Your one-time passcode for Disney+",
              "Use this passcode to verify the email address associated with your MyDisney account. "
              "It will expire in 15 minutes. 418273 If you did not make this request, contact us. "
@@ -194,7 +194,7 @@ class TestExtraction(unittest.TestCase):
             ("Use 4829137561 to log in to Instagram",
              "To get back on Instagram, use this code in the app: 4829137561\nDon't share this code with anyone.", "4829137561"),
             ("Your one-time password",
-             "Your One Time Password (OTP) for the payment to the account ending 4821 is 482913.\nCall 1300 655 506.", "482913"),
+             "Your One Time Password (OTP) for the payment to the account ending 4821 is 482913.\nCall 1300 975 707.", "482913"),
             ("Verify your email", "Please enter this code on the verification page: _482913_", "482913"),
         ):
             with self.subTest(subject=subject):
@@ -453,7 +453,7 @@ class TestExtraction(unittest.TestCase):
             "Invoice 884422 total: $1234.00 (USD 4500).\n"
             "Use promo code SAVE2026 or discount code 998877.\n"
             "Ship to 1234 Main Street, Suite 5678, San Francisco CA 94107 (PO Box 4321).\n"
-            "Questions? Call 555-1234, 1-800-555-0199, +61 412 345 678, or (02) 6123 4567.\n"
+            "Questions? Call 555-1234, 1-800-555-0199, +61 491 570 006, or (02) 5550 4567.\n"
             "Theme color: #123456 background: #A1B2C3. Hash: SHA256.\n"
             "Copyright 2026 Acme Inc."
         )

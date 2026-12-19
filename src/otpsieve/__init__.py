@@ -60,15 +60,21 @@ def extract(subject: str = "", body: str = "", *, snippet: str = "", include_lin
     )
 
 
-def _part_text(msg: EmailMessage, subtype: str) -> str:
-    part = msg.get_body(preferencelist=(subtype,))
-    if part is None:
-        return ""
+def _decode(part: Any) -> str:
     try:
-        text = str(part.get_content())
-    except (LookupError, ValueError):  # unknown charset or broken MIME
+        return str(part.get_content())
+    except (LookupError, ValueError, AttributeError):  # unknown charset or broken MIME
         payload = part.get_payload(decode=True)
-        text = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
+        return payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
+
+
+def _part_text(msg: EmailMessage, subtype: str) -> str:
+    """Every inline text/<subtype> part, in order (``multipart/mixed`` mail can split the text)."""
+    texts = [
+        _decode(part) for part in msg.walk()
+        if part.get_content_type() == f"text/{subtype}" and part.get_content_disposition() != "attachment"
+    ]
+    text = "\n".join(t for t in texts if t)
     return html_to_text(text) if subtype == "html" else text
 
 

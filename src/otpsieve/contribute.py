@@ -1,6 +1,6 @@
 """Turn one of your emails into a redacted test case you can share.
 
-    otpsieve contribute MESSAGE.eml [--replace "Alex=Sam"] [--also WORD] [--keep WORD]
+    otpsieve contribute MESSAGE.eml [--replace "Jordan=Sam"] [--also WORD] [--keep WORD]
     otpsieve contribute MESSAGE.eml ... --expect t3 --note "bank login code, missed"   # or --expect none
 
 Step 1 (no ``--expect``) prints the redacted subject and body with every replaced token labelled
@@ -21,15 +21,31 @@ import hashlib
 import json
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import _parse, extract
 
-_URL_RE = re.compile(r"(?:https?|ftp)://[^\s<>\"')\]]+", re.I)
-_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-# Anything with a digit, or a word with two or more capitals after the first letter (codes, IDs).
-_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9]*\d[A-Za-z0-9]*|[A-Za-z][a-z]*[A-Z][A-Za-z]*[A-Z][A-Za-z]*)(?![A-Za-z0-9])")
+_URL_RE = re.compile(r"(?:https?|ftp)://[^\s<>\"]+", re.I)
+# Any address: Unicode local parts and domains too.
+_EMAIL_RE = re.compile(r"[^\s@<>()\[\]\"',;:]+@[^\s@<>()\[\]\"',;:]+\.[^\s@<>()\[\]\"',;:.]{2,}")
+# Bare domains (www.bank.example, a personal domain in a footer).
+_DOMAIN_RE = re.compile(r"(?<![\w@./-])(?:[\w-]+\.)+(?:com|net|org|io|co|au|uk|de|fr|nz|ca|us|app|dev|ai|me|info|biz|edu|gov)(?:\.[a-z]{2})?(?![\w-])", re.I)
+# Codes and IDs, longest first: grouped digits ("482 913", "4829-1375"), hyphenated alphanumerics
+# ("ABCDE-FGHIJ"), anything with a digit, then any word with a capital after its first letter.
+_TOKEN_RE = re.compile(
+    r"(?<![^\W_])(?:"
+    r"\d{2,4}(?:[ -]\d{2,4}){1,3}"
+    r"|[A-Za-z0-9]{2,8}(?:-[A-Za-z0-9]{2,8})+(?=[^\w-]|$)(?<=\d|[A-Z])"
+    r"|\w*\d\w*"
+    r"|[^\W\d_][^\W\d_]*[A-Z][^\W\d_]*"
+    r")(?![^\W_])"
+)
+_AUTH_WORDS = frozenset({"2FA", "2fa", "2SV", "U2F", "2-Step", "2-step", "2-Factor", "2-factor", "G-Suite",
+                         "MFA", "OTP", "TOTP", "SMS", "PIN", "iCloud", "iPhone", "iPad", "macOS", "iOS"})
+_HIDDEN_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f­​-‏‪-‮⁠-⁤⁦-⁩﻿؜]")
+_SENTINEL_RE = re.compile("\ue000(\\d+)\ue001")  # placeholder markers (private-use characters)
 
 
 def _same_shape(tok: str, rng: secrets.SystemRandom) -> str:
@@ -39,11 +55,15 @@ def _same_shape(tok: str, rng: secrets.SystemRandom) -> str:
             out.append(rng.choice("0123456789"))
         elif ch.isupper():
             out.append(rng.choice("ABCDEFGHJKLMNPQRSTUVWXYZ"))
-        elif ch.islower():
+        elif ch.isalpha():
             out.append(rng.choice("abcdefghijkmnpqrstuvwxyz"))
         else:
             out.append(ch)
     return "".join(out)
+
+
+def _shape(tok: str) -> str:
+    return "".join("9" if c.isdigit() else ("A" if c.isupper() else "a") if c.isalpha() else c for c in tok)
 
 
 @dataclass
@@ -54,39 +74,77 @@ class Redaction:
     shapes: dict[str, str] = field(default_factory=dict)  # label -> original shape
 
 
+def clean(text: str) -> str:
+    """NFKC and no invisible characters, so a code split by zero-width spaces is one token."""
+    return _HIDDEN_RE.sub("", unicodedata.normalize("NFKC", text))
+
+
 def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, also: list[str] | None = None,
-           keep: list[str] | None = None) -> Redaction:
+           keep: list[str] | None = None, force: list[str] | None = None) -> Redaction:
+    """``also``: extra words to randomise. ``force``: words randomised whatever ``keep`` says
+    (the codes the extractor found)."""
     rng = secrets.SystemRandom()
-    keep_set = set(keep or [])
+    force_set = {clean(w) for w in force or []}
+    keep_set = set(keep or []) - force_set
     mapping: dict[str, str] = {}
-    labels: dict[str, str] = {}
     red = Redaction("", "")
+    placeholders: list[str] = []
 
     def token(orig: str) -> str:
-        if orig in keep_set:
+        # Auth wording stays (OTP, PIN, SMS, 2FA): without it the redacted case reads differently.
+        # Five or more capitals can be a Steam-style code, so only up to four are kept.
+        if orig not in force_set and (
+            orig in keep_set or orig in _AUTH_WORDS or (orig.isalpha() and orig.isupper() and len(orig) <= 4)
+        ):
             return orig
         if orig not in mapping:
             new = _same_shape(orig, rng)
-            while new == orig or new in mapping.values():
+            for _ in range(50):  # short tokens can run out of fresh values; a repeat is fine then
+                if new != orig and new not in mapping.values():
+                    break
                 new = _same_shape(orig, rng)
             mapping[orig] = new
-            label = f"t{len(labels) + 1}"
-            labels[orig] = label
+            label = f"t{len(red.tokens) + 1}"
             red.tokens[label] = new
-            red.shapes[label] = re.sub(r"[a-z]", "a", re.sub(r"[A-Z]", "A", re.sub(r"\d", "9", orig)))
+            red.shapes[label] = _shape(orig)
         return mapping[orig]
 
-    links: dict[str, str] = {}
-    mails: dict[str, str] = {}
+    def hold(kind: str) -> Any:
+        seen: dict[str, str] = {}
+
+        def sub(m: re.Match[str]) -> str:
+            if m.group(0) not in seen:
+                seen[m.group(0)] = f"{kind}{len(seen) + 1}"
+            placeholders.append(seen[m.group(0)])
+            return f"\ue000{len(placeholders) - 1}\ue001"
+
+        return sub
+
+    url, mail, dom = hold("link"), hold("user"), hold("domain")
 
     def scrub(text: str) -> str:
+        text = clean(text)
         for old, new in (replace or {}).items():
-            text = re.sub(re.escape(old), new, text, flags=re.I)
-        text = _URL_RE.sub(lambda m: links.setdefault(m.group(0), f"https://example.com/link{len(links) + 1}"), text)
-        text = _EMAIL_RE.sub(lambda m: mails.setdefault(m.group(0), f"user{len(mails) + 1}@example.com"), text)
-        for word in also or []:
-            text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", lambda m: token(m.group(0)), text)
-        return _TOKEN_RE.sub(lambda m: token(m.group(0)), text)
+            text = re.sub(re.escape(clean(old)), new, text, flags=re.I)
+        text = _URL_RE.sub(url, text)
+        text = _EMAIL_RE.sub(mail, text)
+        text = _DOMAIN_RE.sub(dom, text)
+        # One pass over the text between placeholders: an already-randomised value is never re-read.
+        words = sorted({clean(w) for w in [*(also or []), *(force or [])] if w.strip()}, key=len, reverse=True)
+        extra = "|".join(rf"(?<![^\W_]){re.escape(w)}(?![^\W_])" for w in words)
+        pattern = re.compile(f"(?:{extra})|{_TOKEN_RE.pattern}" if extra else _TOKEN_RE.pattern)
+        parts = re.split("(\ue000\\d+\ue001)", text)
+        text = "".join(part if i % 2 else pattern.sub(lambda m: token(m.group(0)), part) for i, part in enumerate(parts))
+
+        def put_back(m: re.Match[str]) -> str:
+            name = placeholders[int(m.group(1))]
+            if name.startswith("link"):
+                return f"https://example.com/{name}"
+            if name.startswith("user"):
+                return f"{name}@example.com"
+            return f"{name}.example"
+
+        return _SENTINEL_RE.sub(put_back, text)
 
     red.subject, red.body = scrub(subject), scrub(body)
     return red
@@ -95,7 +153,7 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
 def _summary(res: Any) -> str:
     if res.code is None:
         return "no code" + (" (reads like auth mail)" if res.auth_context else "")
-    return f"a code shaped {re.sub(r'[a-z]', 'a', re.sub(r'[A-Z]', 'A', re.sub(r'[0-9]', '9', res.raw_code)))}"
+    return f"a code shaped {_shape(res.raw_code or res.code)}"
 
 
 def contribute(raw: bytes, *, replace: dict[str, str] | None = None, also: list[str] | None = None,
@@ -107,7 +165,9 @@ def contribute(raw: bytes, *, replace: dict[str, str] | None = None, also: list[
         alt = extract(subject, html_text)
         if alt.code:
             body, original = html_text, alt
-    red = redact(subject, body, replace=replace, also=also, keep=keep)
+    # Whatever the extractor picked (even a lowercase word-like code) is always randomised.
+    found = [c["raw_code"] for c in original.candidates if c.get("raw_code")]
+    red = redact(subject, body, replace=replace, also=also, keep=keep, force=found)
     redacted = extract(red.subject, red.body)
     out: dict[str, Any] = {
         "original_result": _summary(original),

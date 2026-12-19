@@ -114,7 +114,7 @@ NOISE: dict[str, tuple[str, str]] = {
     ),
     "unrelated_numbers": (
         "append",
-        "Customer reference 88442211. Support ticket 447193. Call 1300 655 506 between 9:00 and 17:30, "
+        "Customer reference 88442211. Support ticket 447193. Call 1300 975 707 between 9:00 and 17:30, "
         "Monday to Friday.",
     ),
     "url_email_block": (

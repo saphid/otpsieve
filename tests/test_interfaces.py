@@ -102,8 +102,13 @@ class TestMcp(unittest.TestCase):
         self.assertEqual(parse_error["error"]["code"], -32700)  # type: ignore[index]
 
     def test_latest_code_only_with_imap_configured(self) -> None:
-        with mock.patch.dict(os.environ, {"OTPSIEVE_IMAP_URL": "imaps://me@example.com@fastmail"}):
+        url = {"OTPSIEVE_IMAP_URL": "imaps://me@example.com@fastmail"}
+        with mock.patch.dict(os.environ, url):
+            os.environ.pop("OTPSIEVE_IMAP_PASSWORD", None)
+            (no_pw,) = self.rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        with mock.patch.dict(os.environ, {**url, "OTPSIEVE_IMAP_PASSWORD": "pw"}):
             (tools,) = self.rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertNotIn("latest_code", [t["name"] for t in no_pw["result"]["tools"]])  # type: ignore[index]
         self.assertIn("latest_code", [t["name"] for t in tools["result"]["tools"]])  # type: ignore[index]
 
     def test_bad_arguments_are_tool_errors(self) -> None:
@@ -155,14 +160,14 @@ class TestSourcesAuditContribute(unittest.TestCase):
     def test_contribute_two_steps(self) -> None:
         path = self.tmp / "m.eml"
         path.write_bytes(eml("Your Example sign-in code",
-                             f"Hi Alex, your code is {CODE}. Call 0412 345 678 or visit https://example.net/x?u=alex. "
-                             f"Sent to alex@private.example."))
-        out = contribute(path.read_bytes(), replace={"Alex": "Sam"})
+                             f"Hi Jordan, your code is {CODE}. Call 0491 570 006 or visit https://example.net/x?u=jordan. "
+                             f"Sent to jordan@private.example."))
+        out = contribute(path.read_bytes(), replace={"Jordan": "Sam"})
         text = json.dumps(out)
-        for secret in (CODE, "Alex", "alex", "0412", "345 678", "example.net", "private.example"):
+        for secret in (CODE, "Jordan", "jordan", "0412", "345 678", "example.net", "private.example"):
             self.assertNotIn(secret, text)
         label = next(k for k, v in out["tokens"].items() if v["shape"] == "999999")
-        case = contribute(path.read_bytes(), replace={"Alex": "Sam"}, expect=label, note="test")["case"]
+        case = contribute(path.read_bytes(), replace={"Jordan": "Sam"}, expect=label, note="test")["case"]
         self.assertNotIn(CODE, json.dumps(case))
         self.assertEqual(case["status"], "pass")
         self.assertEqual(case["expect"], json.loads(json.dumps(case))["expect"])
@@ -243,6 +248,127 @@ class TestImap(unittest.TestCase):
             imap_connect("imaps://me@example.com@fastmail")
         with self.assertRaises(ValueError):
             imap_connect("imap://me@example.com@fastmail")  # plaintext refused
+
+
+class TestPrePublishReview(unittest.TestCase):
+    """Reproducers from the pre-publication review (all synthetic)."""
+
+    def test_contribute_never_leaks(self) -> None:
+        cases = [
+            ("Your temporary login code", "QvZkmx Never share this code with anyone.", ["QvZkmx"]),
+            ("Your code", "Your verification code is:\n*** pqowzmvt ***", ["pqowzmvt"]),
+            ("Your code", "Your verification code is Qv\u200bZkmx.", ["QvZkmx", "Qv\u200bZkmx"]),
+            ("Your code", "Your verification code is \u0664\u0668\u0662\u0669\u0661\u0663.", ["\u0664\u0668\u0662", "482913"]),
+            ("Hi", "Visit https://private.corp/auth_(v2)?token=SecretWord or email jos\u00e9@m\u00fcnchen.de, mybank.com.au",
+             ["SecretWord", "jos\u00e9", "m\u00fcnchen", "mybank", "private.corp"]),
+            ("Your code", "Your verification code is 482 913.", ["482 913", "482", "913"]),
+        ]
+        for subject, body, secrets in cases:
+            with self.subTest(body=body[:30]):
+                text = json.dumps(contribute(eml(subject, body)), ensure_ascii=False)
+                for secret in secrets:
+                    self.assertNotIn(secret, text)
+
+    def test_contribute_grouped_code_is_one_token_and_passes(self) -> None:
+        raw = eml("Your code", "Your verification code is 482 913.")
+        out = contribute(raw)
+        self.assertEqual([v["shape"] for v in out["tokens"].values()], ["999 999"])
+        self.assertEqual(contribute(raw, expect="t1")["case"]["status"], "pass")
+        raw = eml("Your code", "Your code is ABCDE-FGHIJ. Visit https://a.example/x or mail bob@a.example")
+        self.assertEqual([v["shape"] for v in contribute(raw)["tokens"].values()], ["AAAAA-AAAAA"])
+
+    def test_contribute_short_tokens_do_not_hang(self) -> None:
+        from otpsieve.contribute import redact
+
+        redact("S", "0 1 2 3 4 5 6 7 8 9 \uff10", also=["---"])
+
+    def test_cli_rejects_malformed_replace(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".eml") as fh:
+            fh.write(LOGIN)
+            fh.flush()
+            with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), \
+                    mock.patch("sys.stderr", io.StringIO()):
+                main(["contribute", fh.name, "--replace", "Alex:Sam"])
+
+    def test_sender_comes_from_headers_only(self) -> None:
+        from otpsieve.mailbox import _from_domain
+
+        self.assertEqual(_from_domain(b"From: Alice Smith <alicesmith>\r\nSubject: x\r\n\r\nhi"), "")
+        self.assertEqual(_from_domain(b"Subject: x\r\n\r\nFrom: noreply@github.com\r\ncode 999888"), "")
+        self.assertEqual(_from_domain(b"From: Example <a@GitHub.com>\r\n\r\n"), "github.com")
+
+    def test_imap_folder_cannot_inject(self) -> None:
+        from otpsieve.mailbox import imap_connect
+
+        _FakeImap.instances.clear()
+        with mock.patch("imaplib.IMAP4_SSL", _FakeImap), \
+                mock.patch.dict(os.environ, {"OTPSIEVE_IMAP_PASSWORD": "pw"}):
+            with self.assertRaises(ValueError):
+                imap_connect("imaps://u@example.com@fastmail/INBOX%22%0d%0aA999%20DELETE%20INBOX%0d%0a")
+            imap_connect('imaps://u@example.com@fastmail/My%20"Codes"')
+        self.assertIn(("select", '"My \\"Codes\\""', True), _FakeImap.instances[-1].calls)
+
+    def test_mcp_survives_bad_requests(self) -> None:
+        reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": [1]},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "extract_code", "arguments": None}},
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+        ]
+        out = io.StringIO()
+        mcp.run(io.StringIO("".join(json.dumps(r) + "\n" for r in reqs)), out)
+        first, second, third = (json.loads(x) for x in out.getvalue().splitlines())
+        self.assertEqual(first["error"]["code"], -32602)
+        self.assertTrue(second["result"]["isError"])
+        self.assertEqual(third["result"], {})
+
+    def test_mcp_imap_errors_are_tool_errors(self) -> None:
+        import imaplib
+
+        env = {"OTPSIEVE_IMAP_URL": "imaps://u@example.com@fastmail", "OTPSIEVE_IMAP_PASSWORD": "pw"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch("otpsieve.mailbox.imap_connect", side_effect=imaplib.IMAP4.error("AUTH failed for u")):
+            res = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": {"name": "latest_code", "arguments": {"since_seconds": None}}})
+        self.assertTrue(res["result"]["isError"])  # type: ignore[index]
+        self.assertNotIn("AUTH failed", json.dumps(res))
+
+    def test_http_requires_length_and_drops_stalled_clients(self) -> None:
+        import socket
+        import time
+
+        httpd = make_server("127.0.0.1", 0)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            with socket.create_connection(("127.0.0.1", httpd.server_port), timeout=10) as s:
+                s.sendall(b"POST /extract HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+                self.assertIn(b" 411 ", s.recv(200))
+            with mock.patch("otpsieve.server._Handler.timeout", 0.5), \
+                    socket.create_connection(("127.0.0.1", httpd.server_port), timeout=10) as s:
+                s.sendall(b"POST /extract HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{")
+                started = time.monotonic()
+                s.recv(200)  # the server gives up on the stalled body and closes
+                self.assertLess(time.monotonic() - started, 5)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_multipart_mixed_and_html_behind_plain_stub(self) -> None:
+        from otpsieve import extract_eml
+
+        mixed = (b"Subject: Your verification code\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n"
+                 b"--b\r\nContent-Type: text/plain\r\n\r\nYour verification code is:\r\n--b\r\n"
+                 b"Content-Type: image/png\r\nContent-Disposition: inline\r\n\r\nPNG\r\n--b\r\n"
+                 b"Content-Type: text/plain\r\n\r\n482913\r\n--b--\r\n")
+        self.assertEqual(extract_eml(mixed).code, CODE)
+        stub = (b"Subject: Account notice\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n"
+                b"--b\r\nContent-Type: text/plain\r\n\r\nView this email in your browser.\r\n--b\r\n"
+                b"Content-Type: text/html\r\n\r\n<p>Use the code below on the website when asked.</p><p>kx7q-9p2</p>\r\n--b--\r\n")
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder))
+        (folder / "stub.eml").write_bytes(stub)
+        rep = audit(str(folder))
+        self.assertIn("code_shaped_token_near_code_word", rep["flagged"][0]["flags"])
+        self.assertNotIn("kx7q", json.dumps(rep))
 
 
 if __name__ == "__main__":

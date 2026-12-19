@@ -12,6 +12,8 @@ Sources:
 from __future__ import annotations
 
 import datetime as dt
+import email.message
+import email.parser
 import email.utils
 import imaplib
 import mailbox
@@ -24,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-__all__ = ["Message", "iter_messages", "imap_connect", "imap_recent", "latest_code", "since_seconds"]
+__all__ = ["Message", "get_message", "iter_messages", "imap_connect", "imap_recent", "latest_code", "since_seconds"]
 
 IMAP_HOSTS = {
     "gmail": "imap.gmail.com",
@@ -45,19 +47,25 @@ class Message:
 
 
 def since_seconds(spec: str) -> int:
-    """``"90s"``, ``"15m"``, ``"2h"``, ``"30d"`` -> seconds."""
-    m = re.fullmatch(r"(\d+)([smhd])", spec.strip())
+    """``"120"`` or ``"90s"``, ``"15m"``, ``"2h"``, ``"30d"`` -> seconds."""
+    m = re.fullmatch(r"(\d+)([smhd]?)", spec.strip())
     if not m:
-        raise ValueError(f"bad duration {spec!r}: use e.g. 90s, 15m, 2h, 30d")
-    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+        raise ValueError(f"bad duration {spec!r}: use e.g. 120, 90s, 15m, 2h, 30d")
+    return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def _headers(raw: bytes) -> email.message.Message:
+    """Only the header block: a "From:" line in the body must never count as the sender."""
+    end = re.search(rb"\r?\n\r?\n", raw)
+    return email.parser.BytesHeaderParser().parsebytes(raw[: end.end()] if end else raw)
 
 
 def _date_of(raw: bytes) -> dt.datetime | None:
-    m = re.search(rb"^Date:[ \t]*(.+)$", raw[:20000], re.M | re.I)
-    if not m:
+    value = _headers(raw).get("Date")
+    if not value:
         return None
     try:
-        d = email.utils.parsedate_to_datetime(m.group(1).decode("latin-1").strip())
+        d = email.utils.parsedate_to_datetime(str(value).strip())
     except (TypeError, ValueError, IndexError):
         return None
     return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
@@ -77,8 +85,9 @@ def iter_messages(source: str, *, since: int | None = None, limit: int | None = 
         yield from imap_recent(source, since=since or 30 * 86400, limit=limit)
         return
     path = Path(source).expanduser()
+    box: mailbox.Mailbox | None = None
     if path.is_dir() and (path / "cur").is_dir() and (path / "new").is_dir():
-        box: mailbox.Mailbox = mailbox.Maildir(str(path), create=False)
+        box = mailbox.Maildir(str(path), create=False)
         items: Iterator[Message] = (Message(str(k), m.as_bytes(), _date_of(m.as_bytes())) for k, m in box.items())
     elif path.is_file() and path.suffix.lower() not in (".eml", ".emlx"):
         box = mailbox.mbox(str(path), create=False)
@@ -87,14 +96,18 @@ def iter_messages(source: str, *, since: int | None = None, limit: int | None = 
         items = _files(path)
     else:
         raise FileNotFoundError(source)
-    n = 0
-    for msg in items:
-        if cutoff and msg.date and msg.date < cutoff:
-            continue
-        yield msg
-        n += 1
-        if limit and n >= limit:
-            return
+    try:
+        n = 0
+        for msg in items:
+            if cutoff and msg.date and msg.date < cutoff:
+                continue
+            yield msg
+            n += 1
+            if limit and n >= limit:
+                return
+    finally:
+        if box is not None:
+            box.close()
 
 
 def imap_connect(url: str) -> tuple[imaplib.IMAP4_SSL, str]:
@@ -114,7 +127,11 @@ def imap_connect(url: str) -> tuple[imaplib.IMAP4_SSL, str]:
     conn = imaplib.IMAP4_SSL(host, int(port or 993), ssl_context=ssl.create_default_context(), timeout=60)
     conn.login(unquote(user), password)
     folder = unquote(u.path.lstrip("/")) or "INBOX"
-    typ, _ = conn.select(f'"{folder}"', readonly=True)
+    if any(ord(c) < 32 or ord(c) == 127 for c in folder):
+        conn.logout()
+        raise ValueError("folder name has control characters")
+    quoted = '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    typ, _ = conn.select(quoted, readonly=True)
     if typ != "OK":
         conn.logout()
         raise ValueError(f"cannot open folder {folder!r}")
@@ -151,11 +168,12 @@ def imap_recent(url: str, *, since: int, limit: int | None = None) -> Iterator[M
 
 
 def _from_domain(raw: bytes) -> str:
-    m = re.search(rb"^From:[ \t]*(.+(?:\r?\n[ \t].+)*)$", raw[:20000], re.M | re.I)
-    if not m:
+    """Sender domain from the From header ("" when there is no address with an @)."""
+    value = _headers(raw).get("From")
+    if not value:
         return ""
-    addr = email.utils.parseaddr(m.group(1).decode("latin-1"))[1]
-    return addr.rpartition("@")[2].lower()
+    addr = email.utils.parseaddr(str(value))[1]
+    return addr.rsplit("@", 1)[1].lower().strip(">") if "@" in addr else ""
 
 
 def latest_code(url: str, *, since: int = 300, wait: int = 0, sender: str | None = None,
@@ -186,3 +204,27 @@ def latest_code(url: str, *, since: int = 300, wait: int = 0, sender: str | None
             return {"code": None, "raw_code": None, "confidence": None, "auth_context": False, "links": [],
                     "from_domain": None, "received": None}
         time.sleep(min(poll, max(1.0, deadline - time.monotonic())))
+
+
+def get_message(source: str, ref: str) -> Message:
+    """One message by the ``ref`` an earlier listing gave it (any age)."""
+    if source.startswith(("imap://", "imaps://")):
+        m = re.fullmatch(r"uid:(\d+)", ref)
+        if not m:
+            raise KeyError(ref)
+        conn, _ = imap_connect(source)
+        try:
+            typ, parts = conn.uid("FETCH", m.group(1), "(BODY.PEEK[])")
+            if typ != "OK" or not parts or not isinstance(parts[0], tuple):
+                raise KeyError(ref)
+            raw = parts[0][1]
+            return Message(ref, raw, _date_of(raw))
+        finally:
+            try:
+                conn.logout()
+            except (imaplib.IMAP4.error, OSError):
+                pass
+    for msg in iter_messages(source):
+        if msg.ref == ref:
+            return msg
+    raise KeyError(ref)

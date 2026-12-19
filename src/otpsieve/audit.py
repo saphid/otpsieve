@@ -21,7 +21,7 @@ from collections import Counter
 from typing import Any
 
 from . import _parse, extract
-from .mailbox import _from_domain, iter_messages
+from .mailbox import _from_domain, get_message, iter_messages
 
 # Fixed, hand-written vocabulary. Only these words are ever shown from a message.
 VOCAB = frozenset("""
@@ -53,15 +53,28 @@ def skeleton(text: str, start: int = 0, end: int = 0, width: int = 120) -> str:
     return re.sub(r"(?:_ ){3,}", "_ … ", " ".join(words) + " ").strip()
 
 
-def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
-    """The audit row for one message; ``flags`` is empty when nothing looks wrong."""
+def _read(raw: bytes) -> tuple[str, str, list[str], Any]:
+    """subject, the body the result came from, every text worth scanning, and the result.
+
+    The plain part is tried first, then the HTML part (a plain part is often just "view this
+    email in your browser").
+    """
     subject, plain, html_text = _parse(raw)
     body = plain if plain.strip() else html_text
     res = extract(subject, body)
-    if res.code is None and html_text and plain.strip():
-        alt = extract(subject, html_text)
-        if alt.code:
-            res, body = alt, html_text
+    texts = [subject, body]
+    if html_text and body is not html_text:
+        texts.append(html_text)
+        if res.code is None:
+            alt = extract(subject, html_text)
+            if alt.code or (alt.auth_context and not res.auth_context):
+                res, body = alt, html_text
+    return subject, body, texts, res
+
+
+def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
+    """The audit row for one message; ``flags`` is empty when nothing looks wrong."""
+    subject, body, texts, res = _read(raw)
     row: dict[str, Any] = {"ref": ref, "from_domain": _from_domain(raw), "subject": skeleton(subject),
                            "flags": []}
     if res.code is not None:
@@ -73,7 +86,7 @@ def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
         return row
     if res.auth_context:
         row["flags"].append("auth_mail_no_code")
-    for text in (subject, body):
+    for text in texts:
         for a in _ANCHOR_RE.finditer(text):
             t = _TOKEN_RE.search(text, a.end(), a.end() + 80)
             if t and not re.fullmatch(r"(?:19|20)\d\d", t.group(0)):
@@ -103,17 +116,13 @@ def audit(source: str, *, since: int | None = None, limit: int | None = None) ->
     return {"messages": total, "codes_found": found, "flag_counts": dict(flags), "flagged": rows}
 
 
-def show(source: str, ref: str, *, since: int | None = None) -> dict[str, Any]:
+def show(source: str, ref: str) -> dict[str, Any]:
     """One message as a skeleton: subject and the whole body, vocabulary words only."""
-    for msg in iter_messages(source, since=since):
-        if msg.ref == ref:
-            subject, plain, html_text = _parse(msg.raw)
-            body = plain if plain.strip() else html_text
-            res = extract(subject, body)
-            return {"ref": ref, "from_domain": _from_domain(msg.raw), "subject": skeleton(subject),
-                    "body": skeleton(body, width=4000), "code_shape": shape(res.raw_code) if res.raw_code else None,
-                    "auth_context": res.auth_context}
-    raise KeyError(ref)
+    msg = get_message(source, ref)
+    subject, body, _, res = _read(msg.raw)
+    return {"ref": ref, "from_domain": _from_domain(msg.raw), "subject": skeleton(subject),
+            "body": skeleton(body, width=4000), "code_shape": shape(res.raw_code) if res.raw_code else None,
+            "auth_context": res.auth_context}
 
 
 def dumps(report: dict[str, Any]) -> str:

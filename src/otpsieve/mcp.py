@@ -4,7 +4,7 @@
 
 Tools:
 - ``extract_code``: an email in (``eml``, or ``subject`` + ``body``), the code or null out.
-- ``latest_code``: only when ``OTPSIEVE_IMAP_URL`` (and ``OTPSIEVE_IMAP_PASSWORD``) are set. Waits
+- ``latest_code``: only when both ``OTPSIEVE_IMAP_URL`` and ``OTPSIEVE_IMAP_PASSWORD`` are set. Waits
   for the newest code in that mailbox, optionally from one sender.
 
 Client config (Claude Code): ``claude mcp add otpsieve -- otpsieve mcp``
@@ -76,21 +76,40 @@ LATEST_TOOL: dict[str, Any] = {
 }
 
 
+MAX_LINE = 4 * 1024 * 1024
+
+
+def _imap_configured() -> bool:
+    return bool(os.environ.get("OTPSIEVE_IMAP_URL") and os.environ.get("OTPSIEVE_IMAP_PASSWORD"))
+
+
 def _tools() -> list[dict[str, Any]]:
-    return [EXTRACT_TOOL, LATEST_TOOL] if os.environ.get("OTPSIEVE_IMAP_URL") else [EXTRACT_TOOL]
+    return [EXTRACT_TOOL, LATEST_TOOL] if _imap_configured() else [EXTRACT_TOOL]
+
+
+def _int(args: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
+    value = args.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{key} must be a number")
+    return max(low, min(high, int(value)))
 
 
 def _call(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "extract_code":
         return handle_json(args)
-    if name == "latest_code" and os.environ.get("OTPSIEVE_IMAP_URL"):
+    if name == "latest_code" and _imap_configured():
         from .mailbox import latest_code
 
+        sender = args.get("sender")
+        if sender is not None and not isinstance(sender, str):
+            raise ValueError("sender must be a string")
         return latest_code(
             os.environ["OTPSIEVE_IMAP_URL"],
-            since=int(args.get("since_seconds", 300)),
-            wait=min(600, int(args.get("wait_seconds", 0))),
-            sender=args.get("sender") or None,
+            since=_int(args, "since_seconds", 300, 1, 86400),
+            wait=_int(args, "wait_seconds", 0, 0, 600),
+            sender=sender or None,
             include_links=bool(args.get("include_links", False)),
         )
     raise KeyError(name)
@@ -110,6 +129,8 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
     params = req.get("params") or {}
+    if not isinstance(params, dict):
+        return err(-32602, "params must be an object")
     if method == "initialize":
         asked = params.get("protocolVersion")
         return ok({
@@ -130,11 +151,18 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
             result = _call(str(name), args)
         except KeyError:
             return err(-32602, f"unknown tool {name!r}")
-        except (ValueError, OSError) as exc:  # bad input or mailbox trouble: a tool error, not a crash
-            return ok({"content": [{"type": "text", "text": f"error: {str(exc)[:300]}"}], "isError": True})
+        except Exception as exc:  # noqa: BLE001 - bad input or mailbox trouble is a tool error, never a crash
+            # The type only: a message could echo mail content or a server reply.
+            return ok({"content": [{"type": "text", "text": f"error: {_describe(exc)}"}], "isError": True})
         return ok({"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
                    "isError": False})
     return err(-32601, f"method not found: {method}")
+
+
+def _describe(exc: Exception) -> str:
+    if isinstance(exc, ValueError):  # our own input checks: safe and useful to show
+        return str(exc)[:200]
+    return type(exc).__name__
 
 
 def run(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> None:
@@ -143,13 +171,21 @@ def run(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> None:
         line = line.strip()
         if not line:
             continue
-        try:
-            req = json.loads(line)
-        except ValueError:
-            resp: dict[str, Any] | None = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+        resp: dict[str, Any] | None
+        if len(line) > MAX_LINE:
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "request too large"}}
         else:
-            resp = handle(req) if isinstance(req, dict) else {
-                "jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
+            try:
+                req = json.loads(line)
+            except ValueError:
+                resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+            else:
+                try:
+                    resp = handle(req) if isinstance(req, dict) else {
+                        "jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
+                except Exception as exc:  # noqa: BLE001 - one bad request must not end the session
+                    resp = {"jsonrpc": "2.0", "id": req.get("id") if isinstance(req, dict) else None,
+                            "error": {"code": -32603, "message": type(exc).__name__}}
         if resp is not None:
             out.write(json.dumps(resp) + "\n")
             out.flush()

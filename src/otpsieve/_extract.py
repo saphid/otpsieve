@@ -1035,7 +1035,7 @@ def extract_otp_codes(
         "confidence": best["confidence"] if best else None,
         "candidates": ranked,
         "magic_links": magic_links,
-        # Whether the mail reads like auth mail at all; lets get/wait say "auth mail arrived but
-        # no code could be extracted" without depending on mail-hub sync having indexed it.
+        # Whether the mail reads like auth mail at all, so a caller can say "auth mail arrived
+        # but no code could be extracted".
         "auth_context": has_auth_context,
     }

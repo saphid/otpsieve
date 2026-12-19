@@ -269,7 +269,7 @@ POSITIVE_TEMPLATES: tuple[PosTemplate, ...] = (
     _p("bank", "secure_code_phone", "Your Harbourline secure code", (
         "Your Harbourline Bank secure code is {code}.",
         "It expires in 10 minutes. We will never call you to ask for this code.",
-        "If you did not request it, call us on 13 22 21 or +61 2 9155 0123 from overseas.",
+        "If you did not request it, call us on 13 00 00 or +61 2 5550 0123 from overseas.",
     ), ("num6",)),
     _p("bank", "card_purchase", "Verification code for your online purchase", (
         "You are making a purchase of $84.50 at Example Outfitters with your card ending in 4821.",
@@ -658,7 +658,7 @@ NEGATIVE_TEMPLATES: tuple[NegTemplate, ...] = (
         "Join on your computer, mobile app or room device",
         "Meeting ID: {n3} {n3} {n3} {n3}",
         "Passcode: {mix6}",
-        "Or call in (audio only) +61 2 9161 1234,,{n9}# Australia, Sydney",
+        "Or call in (audio only) +61 2 5550 1234,,{n9}# Australia, Sydney",
         "Phone Conference ID: {n3} {n3} {n3}#",
     )),
     _n("meeting", "dialin_access_code", "Webinar Thursday", (
@@ -668,7 +668,7 @@ NEGATIVE_TEMPLATES: tuple[NegTemplate, ...] = (
     )),
     _n("meeting", "meet_phone_pin", "Updated invitation: Standup", (
         "Join with Google Meet",
-        "Join by phone (AU) +61 2 9051 1234 PIN: {n3} {n3} {n3}#",
+        "Join by phone (AU) +61 2 5550 1235 PIN: {n3} {n3} {n3}#",
     )),
     _n("meeting", "webinar_login_details", "Your webinar login details", (
         "Sign in to join the session.",
@@ -748,7 +748,7 @@ NEGATIVE_TEMPLATES: tuple[NegTemplate, ...] = (
     _n("datetime", "appointment", "Appointment reminder", (
         "Your appointment is on 18/12/2026 at 14:30.",
         "Please arrive 10 minutes early.",
-        "Clinic phone (02) 9155 0123.",
+        "Clinic phone (02) 5550 0123.",
     )),
     _n("datetime", "event_times", "Your tickets for Saturday", (
         "Doors open 1830, show starts 2000.",
@@ -761,12 +761,12 @@ NEGATIVE_TEMPLATES: tuple[NegTemplate, ...] = (
     )),
     # --- phone numbers ---------------------------------------------------------------------------
     _n("phone", "call_us", "We tried to reach you", (
-        "Please call us on 1300 655 506 or +61 412 345 678.",
+        "Please call us on 1300 975 707 or +61 491 570 006.",
         "Our lines are open 8am to 6pm.",
     )),
     _n("phone", "verify_phone_by_sms", "Verify your phone number", (
         "We sent a verification code by SMS to the mobile ending in {n3}.",
-        "Didn't get it? Call 1300 655 506.",
+        "Didn't get it? Call 1300 975 707.",
     )),
     _n("phone", "new_number_added", "A phone number was added to your account", (
         "The number +61 4{n2} {n3} {n3} can now be used to verify your identity.",
@@ -886,7 +886,7 @@ NEGATIVE_TEMPLATES: tuple[NegTemplate, ...] = (
     _n("auth_no_code", "passcode_sent_by_sms", "Your one-time passcode", (
         "We've sent a one-time passcode by SMS to the mobile number ending in {n3}.",
         "Enter it within 10 minutes.",
-        "Need help? Call 1300 655 506.",
+        "Need help? Call 1300 975 707.",
     )),
     _n("auth_no_code", "two_factor_enabled", "Two-factor authentication enabled", (
         "Two-factor authentication is now on for your account.",

@@ -42,6 +42,7 @@ def handle_json(payload: Any) -> dict[str, Any]:
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = f"otpsieve/{__version__}"
+    timeout = 15  # seconds per socket read: a client that stalls mid-body is dropped
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - never log requests (they carry codes)
         return
@@ -75,10 +76,14 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             self._send(401, {"error": "unauthorised"})
             return
+        if self.headers.get("Transfer-Encoding"):
+            self._send(411, {"error": "send a Content-Length; chunked bodies are not supported"})
+            return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            length = -1
+            length = int(self.headers["Content-Length"])
+        except (KeyError, TypeError, ValueError):
+            self._send(411, {"error": "Content-Length required"})
+            return
         if length < 0 or length > MAX_BYTES:
             self._send(413, {"error": f"body must be 0..{MAX_BYTES} bytes"})
             return
@@ -90,13 +95,20 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 result = handle_json(json.loads(data or b"{}"))
         except (ValueError, UnicodeDecodeError) as exc:
-            self._send(400, {"error": str(exc)[:200]})
+            self._send(400, {"error": "invalid JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)[:200]})
             return
         self._send(200, result)
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True  # stalled clients never block shutdown
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        return  # a dropped connection is not worth a traceback (and must not log request data)
+
+
 def make_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), _Handler)
+    return _Server((host, port), _Handler)
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:

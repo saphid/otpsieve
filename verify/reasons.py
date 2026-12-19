@@ -16,9 +16,6 @@ _NOTION_ALONE = (
 _SOLE_NUMBER = (
     "code found only by the sole-number pass, which gives up when the mail holds a second 6-8 digit number"
 )
-_NO_REASON = (
-    "unextractable-mail reason is only raised for messages already in mailhub.db, never for live-only mail"
-)
 
 _RULES: tuple[tuple[str, str], ...] = (
     # --- extraction: missed codes ---------------------------------------------------------------
@@ -67,14 +64,6 @@ _RULES: tuple[tuple[str, str], ...] = (
      "a line wrap inside a 9-digit dial-in PIN leaves 'PIN: 123 456', which is read as a login PIN"),
     (r"meta/noise/.*/pos/notion/", _NOTION_ALONE),
     (r"meta/noise/unrelated_numbers/", _SOLE_NUMBER),
-    # --- lookup and wait ------------------------------------------------------------------------
-    (r"scn/.*/reason$|scn/random/reason", _NO_REASON),
-    (r"scn/service_token_unlisted_country_suffix",
-     "--service token fails for a real sender under a two-part suffix missing from the built-in list"),
-    (r"scn/get_.*behind_six_newer_mails",
-     "get fetches only the 5 newest matches once, so a code behind 5 newer non-code mails is not found"),
-    (r"scn/wait_without_service_code_behind_eleven_newer_mails",
-     "live search asks for 10 results; with 10 newer mails in the window the code is never listed"),
 )
 
 
