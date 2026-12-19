@@ -16,7 +16,7 @@ from typing import Any
 from ._extract import extract_otp_codes
 from ._html import html_to_text
 
-__all__ = ["Result", "extract", "extract_eml", "extract_otp_codes", "html_to_text"]
+__all__ = ["Result", "extract", "extract_eml", "extract_otp_codes", "html_to_text", "parse_eml"]
 __version__ = "0.1.0"
 
 
@@ -41,6 +41,11 @@ class Result:
     def __bool__(self) -> bool:
         return self.code is not None
 
+    def to_dict(self) -> dict[str, Any]:
+        """The JSON shape every interface returns (CLI, HTTP, MCP)."""
+        return {"code": self.code, "raw_code": self.raw_code, "confidence": self.confidence,
+                "auth_context": self.auth_context, "links": self.links}
+
 
 def extract(subject: str = "", body: str = "", *, snippet: str = "", include_links: bool = False) -> Result:
     """Find the one-time code in an email. ``body`` may be plain text or HTML."""
@@ -55,21 +60,54 @@ def extract(subject: str = "", body: str = "", *, snippet: str = "", include_lin
     )
 
 
-def _body_of(msg: EmailMessage) -> str:
-    part = msg.get_body(preferencelist=("plain", "html"))
+def _part_text(msg: EmailMessage, subtype: str) -> str:
+    part = msg.get_body(preferencelist=(subtype,))
     if part is None:
         return ""
-    text = part.get_content()
-    if part.get_content_subtype() == "html":
-        return html_to_text(text)
-    # A plain part that is really HTML (some senders do this) still gets flattened by extract().
-    return str(text)
+    try:
+        text = str(part.get_content())
+    except (LookupError, ValueError):  # unknown charset or broken MIME
+        payload = part.get_payload(decode=True)
+        text = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
+    return html_to_text(text) if subtype == "html" else text
+
+
+def _strip_emlx(raw: bytes) -> bytes:
+    """Apple Mail ``.emlx``: a byte-count line, the RFC 822 message, then a plist. Keep the message."""
+    first, sep, rest = raw.partition(b"\n")
+    if sep and first.strip().isdigit():
+        return rest[: int(first.strip())]
+    return raw
+
+
+def _parse(raw: bytes | str) -> tuple[str, str, str]:
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8", "surrogateescape")
+    msg = email.message_from_bytes(_strip_emlx(raw), policy=email.policy.default)
+    assert isinstance(msg, EmailMessage)
+    if not msg.is_multipart() and msg.get_content_maintype() != "text":
+        return str(msg.get("subject", "")), "", ""
+    return str(msg.get("subject", "")), _part_text(msg, "plain"), _part_text(msg, "html")
+
+
+def parse_eml(raw: bytes | str) -> tuple[str, str]:
+    """(subject, body text) of a raw message: the text/plain part, or the flattened HTML part."""
+    subject, plain, html_text = _parse(raw)
+    return subject, plain if plain.strip() else html_text
 
 
 def extract_eml(raw: bytes | str, *, include_links: bool = False) -> Result:
-    """Find the one-time code in a raw RFC 822 message (an ``.eml`` file)."""
-    if isinstance(raw, str):
-        raw = raw.encode("utf-8", "surrogateescape")
-    msg = email.message_from_bytes(raw, policy=email.policy.default)
-    assert isinstance(msg, EmailMessage)
-    return extract(str(msg.get("subject", "")), _body_of(msg), include_links=include_links)
+    """Find the one-time code in a raw RFC 822 message (``.eml``, or Apple Mail ``.emlx``).
+
+    The plain part is read first; if it has no code (some senders put only "view this email in
+    your browser" there), the HTML part is read too.
+    """
+    subject, plain, html_text = _parse(raw)
+    res = extract(subject, plain, include_links=include_links)
+    if html_text and (res.code is None or (include_links and not res.links)):
+        alt = extract(subject, html_text, include_links=include_links)
+        links = list(dict.fromkeys(res.links + alt.links))
+        best = res if res.code else alt
+        return Result(best.code, best.raw_code, best.confidence, res.auth_context or alt.auth_context,
+                      links, best.candidates)
+    return res
