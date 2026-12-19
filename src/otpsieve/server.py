@@ -98,7 +98,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 result = handle_json(json.loads(data or b"{}"))
         except RecursionError:
-            self._send(400, {"error": "JSON nested too deeply"})
+            self._send(400, {"error": "input nested too deeply"})
             return
         except (ValueError, UnicodeDecodeError) as exc:
             self._send(400, {"error": "invalid JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)[:200]})

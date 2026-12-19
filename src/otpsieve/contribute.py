@@ -26,25 +26,64 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import extract
+from ._extract import _normalize_text
 from .audit import _read
 
-# Any scheme (https://, myapp://), then anything up to whitespace.
-_URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>\"]+", re.I)
-# Any address: Unicode or quoted local parts, Unicode domains.
-_EMAIL_RE = re.compile(r"(?:\"[^\"\n]+\"|[^\s@<>()\[\]\"',;:]+)@[^\s@<>()\[\]\"',;:]+\.[^\s@<>()\[\]\"',;:.]{2,}")
-# Bare hosts with any path: www.bank.example/users/name, portal.bank.xyz/login, a personal domain.
-_DOMAIN_RE = re.compile(r"(?<![\w@./-])(?:www\.[\w.-]+|(?:[\w-]+\.)+[^\W\d_]{2,24})(?:/[^\s<>\"]*)?(?![\w-])")
-# Codes and IDs, longest first: grouped digits ("482 913", "4829-1375"); hyphenated tokens with a
-# digit or two capitals in one part ("ABCDE-FGHIJ", "ABCD-efgh", "K7Q-wxyz", but not "Sign-In");
-# anything with a digit; any word with a capital after its first letter.
+# Every pattern below starts only where a run starts and never gives a run back, so a 200 KB body of
+# "a" or "a." or "_" is one linear scan.
+#
+# Links: any scheme (https://, myapp://), protocol-relative //host, and "(url with spaces)" as
+# html_to_text renders a link whose href contains spaces.
+_URL_RE = re.compile(
+    r"\((?:[a-z][a-z0-9+.-]*+:)?//[^)\n]*\)"
+    r"|(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s<>\"]++"
+    r"|(?<![\w:/])//[\w-]++(?:\.[\w-]++)+[^\s<>\"]*+",
+    re.I,
+)
+# Addresses: Unicode or quoted local parts; any host, with or without a dot, or an [IP literal].
+_EMAIL_RE = re.compile(
+    r"(?:\"[^\"\n]++\"|(?<![^\s<>()\[\]\"',;:])[^\s@<>()\[\]\"',;:]++)"
+    r"@(?:\[[^\]\s]++\]|[^\s@<>()\[\]\"',;:]++)"
+)
+# Bare hosts, with an optional port, path, query or fragment: www.bank.example/users/name,
+# portal.bank.xyz:8443/login, bank.example?user=name, a personal domain in a footer.
+_DOMAIN_RE = re.compile(
+    r"(?<![\w@./-])(?:www\.[\w.-]++|(?:[\w-]++\.)++[^\W\d_]{2,24}+)(?![\w-])"
+    r"(?::\d{1,5})?(?:[/?#][^\s<>\"]*+)?"
+)
+# Candidate tokens: an IBAN-like run, grouped digits ("482 913"), or a word made of letters and
+# digits, hyphenated parts included. _should_redact decides which of these are codes.
 _TOKEN_RE = re.compile(
     r"(?<![^\W_])(?:"
-    r"\d{2,4}(?:[ -]\d{2,4}){1,3}"
-    r"|(?=[A-Za-z0-9-]*(?:\d|[A-Z][A-Za-z]*?[A-Z]))[A-Za-z0-9]{2,8}(?:-[A-Za-z0-9]{2,8})+"
-    r"|\w*\d\w*"
-    r"|[^\W\d_][^\W\d_]*[A-Z][^\W\d_]*"
+    r"[^\W\d_]{2}\d{2}(?:[ ]?[^\W_]{4}){2,7}(?:[ ]?[^\W_]{1,4})?"
+    r"|\d{2,4}(?:[ -]\d{2,4}){1,3}"
+    r"|[^\W_]++(?:-[^\W_]++)*+"
     r")(?![^\W_])"
 )
+
+
+# A word right after "code:", "code is:", "PIN =" is treated as a code even when it looks like a
+# word (a lowercase letter-only code the extractor missed would otherwise survive).
+_AFTER_LABEL_RE = re.compile(
+    r"\b(?:code|pin|passcode|otp|password|token)\b(?:\s+is)?\s*[:=]\s*[*_\"'`(\[\s]*([^\W\d_]{4,}+)", re.I
+)
+_NOT_A_CODE = frozenset({"below", "above", "none", "here", "required", "sent", "expired", "invalid"})
+_PLAIN_WORD_RE = re.compile(r"[A-Za-z][a-z]*(?:-[A-Za-z][a-z]*)*")
+
+
+def _should_redact(tok: str) -> bool:
+    """A digit anywhere, a capital after the first letter of any part, or more than one script."""
+    if _PLAIN_WORD_RE.fullmatch(tok):  # fast path: an ordinary ASCII word ("verification", "Sign-In")
+        return False
+    if any(c.isdigit() for c in tok):
+        return True
+    for part in tok.split("-"):
+        if any(c.isupper() for c in part[1:]):
+            return True
+    letters = [c for c in tok if c.isalpha()]
+    return any(ord(c) < 128 for c in letters) and any(ord(c) >= 128 for c in letters)
+
+
 # Words kept as they are so the redacted mail reads the same. An explicit list: any other short
 # capitalised word could be a code.
 _AUTH_WORDS = frozenset({
@@ -60,7 +99,7 @@ def _invisible(ch: str) -> bool:
     o = ord(ch)
     return (
         unicodedata.category(ch) in ("Cf", "Cc") and ch not in "\n\t"
-        or o in (0x034F, 0x180E, 0x3164, 0xFFA0, 0x115F, 0x1160, 0xE000, 0xE001)
+        or o in (0x034F, 0x180E, 0x3164, 0xFFA0, 0x115F, 0x1160) or 0xE000 <= o <= 0xE003
         or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
     )
 
@@ -91,8 +130,20 @@ class Redaction:
     shapes: dict[str, str] = field(default_factory=dict)  # label -> original shape
 
 
+def _replace_pattern(old: str) -> re.Pattern[str]:
+    """``--replace`` matches case-insensitively, across line wraps, and with ß/ss folded either way."""
+    variants = {old, old.casefold(), old.replace("ss", "ß"), old.casefold().replace("ss", "ß")}
+    alts = ["\\s+".join(re.escape(w) for w in v.split()) for v in variants if v.strip()]
+    return re.compile("|".join(sorted(alts, key=len, reverse=True)), re.I)
+
+
+_ASCII_CONTROL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f]")
+
+
 def clean(text: str) -> str:
     """NFKC with every invisible character removed, so a code split by them is one token again."""
+    if text.isascii():  # fast path: only control characters can hide in ASCII
+        return _ASCII_CONTROL_RE.sub("", text)
     return "".join(ch for ch in unicodedata.normalize("NFKC", text) if not _invisible(ch))
 
 
@@ -104,6 +155,7 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
     force_set = {clean(w) for w in force or []}
     keep_set = set(keep or []) - force_set
     mapping: dict[str, str] = {}
+    used: set[str] = set()
     red = Redaction("", "")
     placeholders: list[str] = []
 
@@ -114,10 +166,11 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
         if orig not in mapping:
             new = _same_shape(orig, rng)
             for _ in range(50):  # short tokens can run out of fresh values; a repeat is fine then
-                if new != orig and new not in mapping.values():
+                if new != orig and new not in used:
                     break
                 new = _same_shape(orig, rng)
             mapping[orig] = new
+            used.add(new)
             label = f"t{len(red.tokens) + 1}"
             red.tokens[label] = new
             red.shapes[label] = _shape(orig)
@@ -137,18 +190,35 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
     url, mail, dom = hold("link"), hold("user"), hold("domain")
 
     def scrub(text: str) -> str:
-        text = clean(text)
+        text = clean(_normalize_text(text))  # entities, HTML in a "plain" part, NFKC, invisible characters
         for old, new in (replace or {}).items():
-            text = re.compile(re.escape(clean(old)), re.I).sub(new.replace("\\", "\\\\"), text)
-        text = _URL_RE.sub(url, text)
-        text = _EMAIL_RE.sub(mail, text)
-        text = _DOMAIN_RE.sub(dom, text)
+            text = _replace_pattern(clean(old)).sub(new.replace("\\", "\\\\"), text)
+        if "//" in text:
+            text = _URL_RE.sub(url, text)
+        if "@" in text:
+            text = _EMAIL_RE.sub(mail, text)
+        if "." in text:
+            text = _DOMAIN_RE.sub(dom, text)
         # One pass over the text between placeholders: an already-randomised value is never re-read.
-        words = sorted({clean(w) for w in [*(also or []), *(force or [])] if w.strip()}, key=len, reverse=True)
+        labelled = [m.group(1) for m in _AFTER_LABEL_RE.finditer(text) if m.group(1).lower() not in _NOT_A_CODE]
+        words = sorted({clean(w) for w in [*(also or []), *(force or []), *labelled] if w.strip()}, key=len, reverse=True)
+        words_set = set(words)
         extra = "|".join(rf"(?<![^\W_]){re.escape(w)}(?![^\W_])" for w in words)
-        pattern = re.compile(f"(?:{extra})|{_TOKEN_RE.pattern}" if extra else _TOKEN_RE.pattern)
+        extra_re = re.compile(extra) if extra else None
+
+        def one(m: re.Match[str]) -> str:
+            tok = m.group(0)
+            return token(tok) if tok in words_set or _should_redact(tok) else tok
+
+        def segment(part: str) -> str:
+            if extra_re is not None:
+                part = extra_re.sub(lambda m: "\ue002" + token(m.group(0)) + "\ue003", part)
+            # Text already randomised by the pass above sits between \ue002 and \ue003 and is kept.
+            pieces = re.split("(\ue002[^\ue003]*\ue003)", part)
+            return "".join(p[1:-1] if k % 2 else _TOKEN_RE.sub(one, p) for k, p in enumerate(pieces))
+
         parts = re.split("(\ue000\\d+\ue001)", text)
-        text = "".join(part if i % 2 else pattern.sub(lambda m: token(m.group(0)), part) for i, part in enumerate(parts))
+        text = "".join(part if i % 2 else segment(part) for i, part in enumerate(parts))
 
         def put_back(m: re.Match[str]) -> str:
             name = placeholders[int(m.group(1))]

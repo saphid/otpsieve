@@ -68,17 +68,19 @@ def _decode(part: Any) -> str:
         return payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
 
 
-def _inline_parts(part: Any) -> Any:
-    """Leaf parts shown inline: attachments and forwarded/attached messages are skipped."""
-    if part.get_content_disposition() == "attachment":
-        return
-    if part.is_multipart():
-        if part.get_content_type() == "message/rfc822":
-            return
-        for sub in part.iter_parts():
-            yield from _inline_parts(sub)
-    elif part.get_content_maintype() != "message":
-        yield part
+def _inline_parts(root: Any, limit: int = 500) -> Any:
+    """Leaf parts shown inline, in order: attachments and attached messages (any message/*) are
+    skipped. Iterative and capped, so deeply nested or huge MIME trees can't recurse or stall."""
+    stack, seen = [root], 0
+    while stack and seen < limit:
+        part = stack.pop()
+        seen += 1
+        if part.get_content_disposition() == "attachment" or part.get_content_maintype() == "message":
+            continue
+        if part.is_multipart():
+            stack.extend(reversed(list(part.iter_parts())))
+        else:
+            yield part
 
 
 def _part_text(msg: EmailMessage, subtype: str) -> str:
@@ -91,7 +93,7 @@ def _part_text(msg: EmailMessage, subtype: str) -> str:
 def _strip_emlx(raw: bytes) -> bytes:
     """Apple Mail ``.emlx``: a byte-count line, the RFC 822 message, then a plist. Keep the message."""
     first, sep, rest = raw.partition(b"\n")
-    if sep and first.strip().isdigit():
+    if sep and first.strip().isdigit() and len(first.strip()) <= 12:
         return rest[: int(first.strip())]
     return raw
 
@@ -99,7 +101,13 @@ def _strip_emlx(raw: bytes) -> bytes:
 def _parse(raw: bytes | str) -> tuple[str, str, str]:
     if isinstance(raw, str):
         raw = raw.encode("utf-8", "surrogateescape")
-    msg = email.message_from_bytes(_strip_emlx(raw), policy=email.policy.default)
+    raw = _strip_emlx(raw)
+    try:
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+    except RecursionError:  # absurdly nested MIME: read the headers, give up on the body
+        head = email.message_from_bytes(raw.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0],
+                                        policy=email.policy.default)
+        return str(head.get("subject", "")), "", ""
     assert isinstance(msg, EmailMessage)
     if not msg.is_multipart() and msg.get_content_maintype() != "text":
         return str(msg.get("subject", "")), "", ""

@@ -448,5 +448,52 @@ class TestPrePublishRecheck(unittest.TestCase):
         self.assertIsNone(extract_eml(raw).code)
 
 
+class TestPostPublishCheck(unittest.TestCase):
+    """Reproducers from the post-publication review (all synthetic)."""
+
+    def leaks(self, body: str, secrets: list[str], **kw: object) -> list[str]:
+        text = json.dumps(contribute(eml("Hi", body), **kw), ensure_ascii=False)  # type: ignore[arg-type]
+        return [x for x in secrets if x in text]
+
+    def test_entities_scripts_and_hosts(self) -> None:
+        for body, secrets in (
+            ("<p>Your verification code is:</p><p>pqow&zwj;zmvt</p>", ["pqow", "zmvt"]),
+            ("Codes: \u0410\u0412\u0415\u041a\u041c\u041d A\u0412\u0415\u041a\u041c\u041d "
+             "\u00c9\u00c9\u00dc\u00d6\u00c4\u00c5 qv\u0410zkmx",
+             ["\u0410\u0412\u0415", "A\u0412\u0415", "\u00c9\u00c9\u00dc", "qv\u0410zkmx"]),
+            ("//cdn.privatebank.com/users/jordan/a.png portal.bank.com:8443/users/jordan bank.com?user=jordan "
+             "jordan@localhost jordan@[10.20.30.40]", ["privatebank", "/users/jordan", "user=jordan", "jordan", "10.20.30"]),
+            ('<a href="https://bank.com/u/jordan smith">Click</a>', ["jordan", "smith", "bank.com"]),
+            ("IBAN gb29 nwbk 6016 1331 9268 19 and abcdefghi-123456", ["nwbk", "6016", "abcdefghi"]),
+        ):
+            with self.subTest(body=body[:30]):
+                self.assertEqual(self.leaks(body, secrets), [])
+
+    def test_replace_folds_case_and_wraps(self) -> None:
+        self.assertEqual(self.leaks("Dear strasse and Stra\u00dfe, Jordan\nSmith", ["strasse", "Stra\u00dfe", "Smith"],
+                                    replace={"Stra\u00dfe": "Main", "Jordan Smith": "Sam Lee"}), [])
+
+    def test_big_bodies_stay_linear(self) -> None:
+        import time
+
+        for body in ("a" * 100_000, "a." * 50_000, "a-" * 50_000, "_" * 100_000, "a@" * 25_000, "//a" * 30_000):
+            started = time.perf_counter()
+            contribute(eml("x", body))
+            self.assertLess(time.perf_counter() - started, 3.0, body[:6])
+
+    def test_odd_mime(self) -> None:
+        from otpsieve import extract_eml
+
+        extract_eml(b"9" * 5000 + b"\nSubject: Hi\r\n\r\n482913")  # a huge .emlx count line must not raise
+        nested = (b"Subject: x\r\nContent-Type: multipart/mixed; boundary=b0\r\n\r\n"
+                  + b"".join(b"--b%d\r\nContent-Type: multipart/mixed; boundary=b%d\r\n\r\n" % (i, i + 1) for i in range(1200))
+                  + b"--b1200\r\nContent-Type: text/plain\r\n\r\nYour code is 482913\r\n")
+        extract_eml(nested)  # must not raise
+        attached = (b"Subject: Fwd\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n"
+                    b"See attached\r\n--b\r\nContent-Type: message/global\r\nContent-Disposition: inline\r\n\r\n"
+                    b"Subject: Your code\r\nContent-Type: text/plain\r\n\r\nYour verification code is 482913\r\n--b--\r\n")
+        self.assertIsNone(extract_eml(attached).code)
+
+
 if __name__ == "__main__":
     unittest.main()

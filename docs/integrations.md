@@ -57,7 +57,8 @@ and pass the bytes to `extract_eml`:
 import base64
 from otpsieve import extract_eml
 
-raw = base64.urlsafe_b64decode(gmail.users().messages().get(userId="me", id=msg_id, format="raw").execute()["raw"])
+data = gmail.users().messages().get(userId="me", id=msg_id, format="raw").execute()["raw"]
+raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))  # the API leaves out the padding
 print(extract_eml(raw).code)
 ```
 
