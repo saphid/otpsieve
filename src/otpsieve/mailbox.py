@@ -56,6 +56,9 @@ def since_seconds(spec: str) -> int:
 
 def _headers(raw: bytes) -> email.message.Message:
     """Only the header block: a "From:" line in the body must never count as the sender."""
+    from . import _strip_emlx  # Apple Mail .emlx starts with a byte-count line
+
+    raw = _strip_emlx(raw)
     end = re.search(rb"\r?\n\r?\n", raw)
     return email.parser.BytesHeaderParser().parsebytes(raw[: end.end()] if end else raw)
 
@@ -127,15 +130,44 @@ def imap_connect(url: str) -> tuple[imaplib.IMAP4_SSL, str]:
     conn = imaplib.IMAP4_SSL(host, int(port or 993), ssl_context=ssl.create_default_context(), timeout=60)
     conn.login(unquote(user), password)
     folder = unquote(u.path.lstrip("/")) or "INBOX"
-    if any(ord(c) < 32 or ord(c) == 127 for c in folder):
-        conn.logout()
-        raise ValueError("folder name has control characters")
-    quoted = '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    typ, _ = conn.select(quoted, readonly=True)
-    if typ != "OK":
-        conn.logout()
-        raise ValueError(f"cannot open folder {folder!r}")
+    try:
+        if any(ord(c) < 32 or ord(c) == 127 for c in folder):
+            raise ValueError("folder name has control characters")
+        encoded = _imap_utf7(folder)
+        quoted = '"' + encoded.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        typ, _ = conn.select(quoted, readonly=True)
+        if typ != "OK":
+            raise ValueError(f"cannot open folder {folder!r}")
+    except BaseException:
+        try:
+            conn.logout()
+        except (imaplib.IMAP4.error, OSError):
+            pass
+        raise
     return conn, folder
+
+
+def _imap_utf7(name: str) -> str:
+    """IMAP modified UTF-7 (RFC 3501 5.1.3) for non-ASCII folder names such as "Verificación"."""
+    import base64
+
+    out: list[str] = []
+    buf: list[str] = []
+
+    def flush() -> None:
+        if buf:
+            b64 = base64.b64encode("".join(buf).encode("utf-16-be")).decode().rstrip("=").replace("/", ",")
+            out.append("&" + b64 + "-")
+            buf.clear()
+
+    for ch in name:
+        if 0x20 <= ord(ch) <= 0x7E:
+            flush()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return "".join(out)
 
 
 def imap_recent(url: str, *, since: int, limit: int | None = None) -> Iterator[Message]:

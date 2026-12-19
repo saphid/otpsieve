@@ -68,12 +68,22 @@ def _decode(part: Any) -> str:
         return payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
 
 
+def _inline_parts(part: Any) -> Any:
+    """Leaf parts shown inline: attachments and forwarded/attached messages are skipped."""
+    if part.get_content_disposition() == "attachment":
+        return
+    if part.is_multipart():
+        if part.get_content_type() == "message/rfc822":
+            return
+        for sub in part.iter_parts():
+            yield from _inline_parts(sub)
+    elif part.get_content_maintype() != "message":
+        yield part
+
+
 def _part_text(msg: EmailMessage, subtype: str) -> str:
     """Every inline text/<subtype> part, in order (``multipart/mixed`` mail can split the text)."""
-    texts = [
-        _decode(part) for part in msg.walk()
-        if part.get_content_type() == f"text/{subtype}" and part.get_content_disposition() != "attachment"
-    ]
+    texts = [_decode(part) for part in _inline_parts(msg) if part.get_content_type() == f"text/{subtype}"]
     text = "\n".join(t for t in texts if t)
     return html_to_text(text) if subtype == "html" else text
 

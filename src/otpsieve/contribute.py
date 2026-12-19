@@ -25,27 +25,44 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import _parse, extract
+from . import extract
+from .audit import _read
 
-_URL_RE = re.compile(r"(?:https?|ftp)://[^\s<>\"]+", re.I)
-# Any address: Unicode local parts and domains too.
-_EMAIL_RE = re.compile(r"[^\s@<>()\[\]\"',;:]+@[^\s@<>()\[\]\"',;:]+\.[^\s@<>()\[\]\"',;:.]{2,}")
-# Bare domains (www.bank.example, a personal domain in a footer).
-_DOMAIN_RE = re.compile(r"(?<![\w@./-])(?:[\w-]+\.)+(?:com|net|org|io|co|au|uk|de|fr|nz|ca|us|app|dev|ai|me|info|biz|edu|gov)(?:\.[a-z]{2})?(?![\w-])", re.I)
-# Codes and IDs, longest first: grouped digits ("482 913", "4829-1375"), hyphenated alphanumerics
-# ("ABCDE-FGHIJ"), anything with a digit, then any word with a capital after its first letter.
+# Any scheme (https://, myapp://), then anything up to whitespace.
+_URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>\"]+", re.I)
+# Any address: Unicode or quoted local parts, Unicode domains.
+_EMAIL_RE = re.compile(r"(?:\"[^\"\n]+\"|[^\s@<>()\[\]\"',;:]+)@[^\s@<>()\[\]\"',;:]+\.[^\s@<>()\[\]\"',;:.]{2,}")
+# Bare hosts with any path: www.bank.example/users/name, portal.bank.xyz/login, a personal domain.
+_DOMAIN_RE = re.compile(r"(?<![\w@./-])(?:www\.[\w.-]+|(?:[\w-]+\.)+[^\W\d_]{2,24})(?:/[^\s<>\"]*)?(?![\w-])")
+# Codes and IDs, longest first: grouped digits ("482 913", "4829-1375"); hyphenated tokens with a
+# digit or two capitals in one part ("ABCDE-FGHIJ", "ABCD-efgh", "K7Q-wxyz", but not "Sign-In");
+# anything with a digit; any word with a capital after its first letter.
 _TOKEN_RE = re.compile(
     r"(?<![^\W_])(?:"
     r"\d{2,4}(?:[ -]\d{2,4}){1,3}"
-    r"|[A-Za-z0-9]{2,8}(?:-[A-Za-z0-9]{2,8})+(?=[^\w-]|$)(?<=\d|[A-Z])"
+    r"|(?=[A-Za-z0-9-]*(?:\d|[A-Z][A-Za-z]*?[A-Z]))[A-Za-z0-9]{2,8}(?:-[A-Za-z0-9]{2,8})+"
     r"|\w*\d\w*"
     r"|[^\W\d_][^\W\d_]*[A-Z][^\W\d_]*"
     r")(?![^\W_])"
 )
-_AUTH_WORDS = frozenset({"2FA", "2fa", "2SV", "U2F", "2-Step", "2-step", "2-Factor", "2-factor", "G-Suite",
-                         "MFA", "OTP", "TOTP", "SMS", "PIN", "iCloud", "iPhone", "iPad", "macOS", "iOS"})
-_HIDDEN_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f­​-‏‪-‮⁠-⁤⁦-⁩﻿؜]")
+# Words kept as they are so the redacted mail reads the same. An explicit list: any other short
+# capitalised word could be a code.
+_AUTH_WORDS = frozenset({
+    "2FA", "2fa", "2SV", "U2F", "2-Step", "2-step", "2-Factor", "2-factor", "MFA", "OTP", "TOTP", "SMS",
+    "PIN", "ID", "IP", "URL", "UTC", "GMT", "FAQ", "API", "PDF", "HTML", "USA", "US", "UK", "AU", "EU",
+    "AM", "PM", "OK", "TV", "iCloud", "iPhone", "iPad", "macOS", "iOS",
+})
 _SENTINEL_RE = re.compile("\ue000(\\d+)\ue001")  # placeholder markers (private-use characters)
+
+
+def _invisible(ch: str) -> bool:
+    """Format characters (zero-width, bidi, tags), joiners, variation selectors, private-use markers."""
+    o = ord(ch)
+    return (
+        unicodedata.category(ch) in ("Cf", "Cc") and ch not in "\n\t"
+        or o in (0x034F, 0x180E, 0x3164, 0xFFA0, 0x115F, 0x1160, 0xE000, 0xE001)
+        or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
+    )
 
 
 def _same_shape(tok: str, rng: secrets.SystemRandom) -> str:
@@ -75,8 +92,8 @@ class Redaction:
 
 
 def clean(text: str) -> str:
-    """NFKC and no invisible characters, so a code split by zero-width spaces is one token."""
-    return _HIDDEN_RE.sub("", unicodedata.normalize("NFKC", text))
+    """NFKC with every invisible character removed, so a code split by them is one token again."""
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text) if not _invisible(ch))
 
 
 def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, also: list[str] | None = None,
@@ -91,11 +108,8 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
     placeholders: list[str] = []
 
     def token(orig: str) -> str:
-        # Auth wording stays (OTP, PIN, SMS, 2FA): without it the redacted case reads differently.
-        # Five or more capitals can be a Steam-style code, so only up to four are kept.
-        if orig not in force_set and (
-            orig in keep_set or orig in _AUTH_WORDS or (orig.isalpha() and orig.isupper() and len(orig) <= 4)
-        ):
+        # Auth wording stays (OTP, PIN, 2FA) so the redacted mail reads the same; a found code never does.
+        if orig not in force_set and (orig in keep_set or orig in _AUTH_WORDS):
             return orig
         if orig not in mapping:
             new = _same_shape(orig, rng)
@@ -125,7 +139,7 @@ def redact(subject: str, body: str, *, replace: dict[str, str] | None = None, al
     def scrub(text: str) -> str:
         text = clean(text)
         for old, new in (replace or {}).items():
-            text = re.sub(re.escape(clean(old)), new, text, flags=re.I)
+            text = re.compile(re.escape(clean(old)), re.I).sub(new.replace("\\", "\\\\"), text)
         text = _URL_RE.sub(url, text)
         text = _EMAIL_RE.sub(mail, text)
         text = _DOMAIN_RE.sub(dom, text)
@@ -158,13 +172,7 @@ def _summary(res: Any) -> str:
 
 def contribute(raw: bytes, *, replace: dict[str, str] | None = None, also: list[str] | None = None,
                keep: list[str] | None = None, expect: str | None = None, note: str = "") -> dict[str, Any]:
-    subject, plain, html_text = _parse(raw)
-    body = plain if plain.strip() else html_text
-    original = extract(subject, body)
-    if original.code is None and html_text and plain.strip():
-        alt = extract(subject, html_text)
-        if alt.code:
-            body, original = html_text, alt
+    subject, body, _, original = _read(raw)  # same part choice as audit: HTML when plain is a stub
     # Whatever the extractor picked (even a lowercase word-like code) is always randomised.
     found = [c["raw_code"] for c in original.candidates if c.get("raw_code")]
     red = redact(subject, body, replace=replace, also=also, keep=keep, force=found)

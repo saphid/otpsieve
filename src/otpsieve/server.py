@@ -76,7 +76,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             self._send(401, {"error": "unauthorised"})
             return
-        if self.headers.get("Transfer-Encoding"):
+        if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
             self._send(411, {"error": "send a Content-Length; chunked bodies are not supported"})
             return
         try:
@@ -84,7 +84,10 @@ class _Handler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError):
             self._send(411, {"error": "Content-Length required"})
             return
-        if length < 0 or length > MAX_BYTES:
+        if length < 0:
+            self._send(400, {"error": "bad Content-Length"})
+            return
+        if length > MAX_BYTES:
             self._send(413, {"error": f"body must be 0..{MAX_BYTES} bytes"})
             return
         data = self.rfile.read(length)
@@ -94,6 +97,9 @@ class _Handler(BaseHTTPRequestHandler):
                 result = extract_eml(data).to_dict()
             else:
                 result = handle_json(json.loads(data or b"{}"))
+        except RecursionError:
+            self._send(400, {"error": "JSON nested too deeply"})
+            return
         except (ValueError, UnicodeDecodeError) as exc:
             self._send(400, {"error": "invalid JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)[:200]})
             return

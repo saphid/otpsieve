@@ -128,7 +128,9 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
     def err(code: int, message: str) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
-    params = req.get("params") or {}
+    params = req.get("params")
+    if params is None:
+        params = {}
     if not isinstance(params, dict):
         return err(-32602, "params must be an object")
     if method == "initialize":
@@ -177,7 +179,7 @@ def run(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> None:
         else:
             try:
                 req = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
             else:
                 try:

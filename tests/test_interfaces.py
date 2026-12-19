@@ -371,5 +371,82 @@ class TestPrePublishReview(unittest.TestCase):
         self.assertNotIn("kx7q", json.dumps(rep))
 
 
+class TestPrePublishRecheck(unittest.TestCase):
+    """Reproducers from the re-check of the review fixes (all synthetic)."""
+
+    def leaks(self, subject: str, body: str, secrets: list[str], **kw: object) -> list[str]:
+        text = json.dumps(contribute(eml(subject, body), **kw), ensure_ascii=False)  # type: ignore[arg-type]
+        return [x for x in secrets if x in text]
+
+    def test_no_short_or_split_or_hyphenated_code_survives(self) -> None:
+        for body, secrets in (
+            ("Your verification code is XQZR.", ["XQZR"]),
+            ("Your verification code is Qv\u034fZkmx.", ["QvZkmx", "Qv\u034fZkmx"]),
+            ("Your verification code is QHF\u180eKXW and QHF\ufe0fKXW.", ["QHFKXW"]),
+            ("Your code is ABCD-efgh.", ["ABCD", "efgh"]),
+            ("Your code is K7Q-wxyz.", ["K7Q", "wxyz"]),
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.leaks("Your code", body, secrets), [])
+
+    def test_links_hosts_and_addresses(self) -> None:
+        body = ('Go to www.secretbank.com/users/jordansmith/verify, portal.secretbank.bank/auth, '
+                'www.secretbank.xyz/login, myapp://auth/verify?token=mysecrettoken or mail "jordan.smith"@secretcorp.com')
+        self.assertEqual(self.leaks("Hi", body, ["secretbank", "jordansmith", "mysecrettoken", "jordan.smith",
+                                                 "secretcorp"]), [])
+
+    def test_auth_words_stay_and_sign_in_is_not_a_token(self) -> None:
+        out = contribute(eml("Your 2FA code", "Your OTP for Sign-In is 482913. Enter your PIN."))
+        self.assertIn("OTP", out["body"])
+        self.assertIn("Sign-In", out["body"])
+        self.assertIn("2FA", out["subject"])
+
+    def test_sentinel_characters_in_input(self) -> None:
+        for body in ("Your code is \ue0000\ue001", "Visit https://secret.example and \ue0000\ue001 482913"):
+            out = contribute(eml("Your code", body))
+            self.assertNotIn("482913", json.dumps(out))
+
+    def test_replace_with_backslash(self) -> None:
+        out = contribute(eml("Hi", "Hi Jordan, your code is 482913"), replace={"Jordan": "Sam\\1"})
+        self.assertIn("Hi Sam\\", out["body"])  # no re.error; the digit itself is randomised like any digit
+
+    def test_contribute_uses_html_behind_plain_stub(self) -> None:
+        stub = (b"Subject: Account notice\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n"
+                b"--b\r\nContent-Type: text/plain\r\n\r\nView this email in your browser.\r\n--b\r\n"
+                b"Content-Type: text/html\r\n\r\n<p>Your verification code is below:</p><p>kx7q-9p2</p>\r\n--b--\r\n")
+        out = contribute(stub)
+        self.assertTrue(out["tokens"])
+        self.assertNotIn("kx7q", json.dumps(out))
+
+    def test_imap_non_ascii_folder_and_emlx_headers(self) -> None:
+        from otpsieve.mailbox import _date_of, _from_domain, imap_connect
+
+        _FakeImap.instances.clear()
+        with mock.patch("imaplib.IMAP4_SSL", _FakeImap), mock.patch.dict(os.environ, {"OTPSIEVE_IMAP_PASSWORD": "pw"}):
+            imap_connect("imaps://u@example.com@fastmail/Verificaci%C3%B3n")
+        self.assertIn(("select", '"Verificaci&APM-n"', True), _FakeImap.instances[-1].calls)
+        raw = b"From: Example <noreply@example.com>\r\nDate: Thu, 01 Jan 2020 10:00:00 +0000\r\n\r\nhi"
+        emlx = b"%d\n" % len(raw) + raw + b"<plist/>"
+        self.assertEqual(_from_domain(emlx), "example.com")
+        self.assertEqual(_date_of(emlx).year, 2020)  # type: ignore[union-attr]
+
+    def test_deep_json_and_list_params(self) -> None:
+        out = io.StringIO()
+        deep = '{"a":' * 20000 + "1" + "}" * 20000
+        mcp.run(io.StringIO(deep + "\n" + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping", "params": []}) + "\n"), out)
+        first, second = (json.loads(x) for x in out.getvalue().splitlines())
+        self.assertEqual(first["error"]["code"], -32700)
+        self.assertEqual(second["error"]["code"], -32602)
+
+    def test_attached_message_is_not_read(self) -> None:
+        from otpsieve import extract_eml
+
+        raw = (b"Subject: Fwd: old mail\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n"
+               b"--b\r\nContent-Type: text/plain\r\n\r\nSee attached.\r\n--b\r\n"
+               b"Content-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n"
+               b"Subject: Your code\r\nContent-Type: text/plain\r\n\r\nYour verification code is 482913\r\n--b--\r\n")
+        self.assertIsNone(extract_eml(raw).code)
+
+
 if __name__ == "__main__":
     unittest.main()
