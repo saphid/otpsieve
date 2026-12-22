@@ -135,6 +135,26 @@ def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
     return row
 
 
+def _group_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per distinct finding. A sender's footer trips the same check in every mail it sends,
+    so later rows with the same sender, flags, shapes and context become refs in the first row's ``also``.
+    The subject counts only when there is no context to compare."""
+    out: list[dict[str, Any]] = []
+    first: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not row.get("from_domain"):  # unreadable, or no sender to compare
+            out.append(row)
+            continue
+        ignore = {"ref", "subject"} if row.get("context") else {"ref"}
+        key = json.dumps({k: v for k, v in row.items() if k not in ignore}, sort_keys=True)
+        if key in first:
+            first[key].setdefault("also", []).append(row["ref"])
+        else:
+            first[key] = row
+            out.append(row)
+    return out
+
+
 def audit(source: str, *, since: int | None = None, limit: int | None = None) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     total = found = 0
@@ -149,7 +169,8 @@ def audit(source: str, *, since: int | None = None, limit: int | None = None) ->
         if row["flags"]:
             rows.append(row)
     flags = Counter(f for r in rows for f in r["flags"])
-    return {"messages": total, "codes_found": found, "flag_counts": dict(flags), "flagged": rows}
+    return {"messages": total, "codes_found": found, "flag_counts": dict(flags),
+            "flagged": _group_repeats(rows)}
 
 
 def show(source: str, ref: str) -> dict[str, Any]:
