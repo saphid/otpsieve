@@ -45,6 +45,9 @@ _NOTICE_RE = re.compile(
     r"|\bwas\s+(?:this|it)\s+you\b|\bif\s+this\s+was\s+(?:not\s+)?you\b",
     re.I,
 )
+# "Save $135 with code", "£10 off": a price cut that names no promo word. Only the audit hint uses
+# this; extraction is unaffected.
+_SAVING_RE = re.compile(r"\bsave\s+(?:up\s+to\s+)?(?:[$€£]\s?\d|\d+\s?%)|[$€£]\s?\d[\d,.]*\s+off\b", re.I)
 
 
 def _named_as_other_code(text: str, start: int, end: int) -> bool:
@@ -57,7 +60,8 @@ def _named_as_other_code(text: str, start: int, end: int) -> bool:
 
 def _promo_near(subject: str, text: str, start: int, end: int) -> bool:
     near = subject + "\n" + text[max(0, start - 200):end + 200]
-    return bool(_PROMO_OR_BOOKING_NEAR_RE.search(near)) and not _PROMO_OVERRIDE_RE.search(near)
+    promo = _PROMO_OR_BOOKING_NEAR_RE.search(near) or _SAVING_RE.search(near)
+    return bool(promo) and not _PROMO_OVERRIDE_RE.search(near)
 
 
 def shape(text: str) -> str:

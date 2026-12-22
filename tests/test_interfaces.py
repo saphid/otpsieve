@@ -182,12 +182,16 @@ class TestSourcesAuditContribute(unittest.TestCase):
         flagged = self._audit({
             "footer": eml("Your Example code", "Here is the code to get into your account: kx7q-9p2\n\nShop our winter sale"),
             "credit": eml("Your credit code", "Here is your credit code.\n\nCode: 4H7KQ2PX\n\nRedeem it in the dashboard."),
+            "saving": eml("You're invited", "Join us in October. Save $135 with code: EXPO2NITE44 Register now"),
+            "money_off": eml("A treat for you", "Take £10 off with code: EXPO2NITE44"),
+            "safekeeping": eml("Your code", "Save this code: kx7q-9p2. It is worth $5 of your time to keep it."),
             "product": eml("Log in to Example", "Your product login code kx7q-9p2 is ready"),
             "both": eml("Sign in to Example", "Sign in to Example: https://example.com/login?token=abc or use code kx7q-9p2"),
             "link": eml("Sign in to Example", "Sign in to Example: https://example.com/login?token=abc"),
             "notice": eml("New sign-in to your account", "A new sign-in to your account. Was this you? Verify your identity."),
         })
-        for name, hint in {"footer": "promo_or_booking", "credit": "promo_or_booking", "product": None, "both": None}.items():
+        for name, hint in {"footer": "promo_or_booking", "credit": "promo_or_booking", "saving": "promo_or_booking",
+                           "money_off": "promo_or_booking", "safekeeping": None, "product": None, "both": None}.items():
             with self.subTest(name):
                 self.assertIn(flag, flagged[name]["flags"])  # type: ignore[arg-type]
                 self.assertEqual(flagged[name].get("hint"), hint)
