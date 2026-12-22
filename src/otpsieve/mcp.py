@@ -119,8 +119,10 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
     """One JSON-RPC request -> response (None for notifications)."""
     rid = req.get("id")
     method = req.get("method")
-    if rid is None:  # notification (initialized, cancelled, ...)
-        return None
+    if rid is None:
+        if not isinstance(method, str):  # neither a request nor a notification
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
+        return None  # notification (initialized, cancelled, ...)
 
     def ok(result: dict[str, Any]) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": rid, "result": result}
