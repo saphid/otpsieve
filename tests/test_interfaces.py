@@ -474,8 +474,14 @@ class TestPrePublishRecheck(unittest.TestCase):
         deep = '{"a":' * 20000 + "1" + "}" * 20000
         mcp.run(io.StringIO(deep + "\n" + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping", "params": []}) + "\n"), out)
         first, second = (json.loads(x) for x in out.getvalue().splitlines())
-        self.assertEqual(first["error"]["code"], -32700)
+        # Python 3.14 can parse this much nesting, so there it is an invalid request, not a parse error.
+        self.assertIn(first["error"]["code"], (-32700, -32600))
         self.assertEqual(second["error"]["code"], -32602)
+
+    def test_message_without_id_and_method_gets_an_error(self) -> None:
+        self.assertEqual(mcp.handle({"foo": 1}),
+                         {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}})
+        self.assertIsNone(mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
 
     def test_attached_message_is_not_read(self) -> None:
         from otpsieve import extract_eml
