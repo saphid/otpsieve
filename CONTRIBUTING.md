@@ -21,6 +21,9 @@ structure and wording, with every code, number, link, address and name swapped f
    - `auth_mail_no_code`: reads like sign-in mail, nothing found (often a link-only email, which is fine);
    - `low_confidence`: a code was found by the least certain pass.
 
+   Mail from one sender that trips the same check in the same wording is listed once, with the other
+   messages under `also`. `flag_counts` still counts every message.
+
    Some rows carry a `hint`, so you can check them last: `link` (a sign-in link), `sign_in_notice`
    ("new sign-in, was this you?") or `promo_or_booking` (shop or booking wording near the token).
    A hint is a guess: a login code above a sale footer also gets `promo_or_booking`.

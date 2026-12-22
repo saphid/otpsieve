@@ -196,6 +196,26 @@ class TestSourcesAuditContribute(unittest.TestCase):
                 self.assertEqual((flagged[name]["flags"], flagged[name]["hint"]), (["auth_mail_no_code"], hint))
         self.assertNotIn("token=abc", json.dumps(flagged))
 
+    def test_audit_lists_repeats_once_and_keeps_every_ref(self) -> None:
+        folder = self.tmp / "repeats"
+        folder.mkdir()
+        footer = "Question about your password? Room k7q2 has answers."
+        mails = {
+            "a1": eml("Weekly news", footer), "a2": eml("Your playlist", footer), "a3": eml("Hello Jordan", footer),
+            "b": eml("Weekly news", footer, sender="hi@other.example"),  # another sender is another finding
+            "c": eml("Weekly news", "Your code for the website: kx7q-9p2"),  # another context is too
+            "n1": eml("New sign-in to your account", "Was this you? Verify your identity."),
+            "n2": eml("New sign-in to your account", "Was this you? Verify your identity."),
+            "n3": eml("Password reset for your account", "Verify your identity."),
+        }
+        for name, raw in mails.items():
+            (folder / f"{name}.eml").write_bytes(raw)
+        rep = audit(str(folder))
+        groups = {frozenset(Path(ref).stem for ref in [r["ref"], *r.get("also", [])]) for r in rep["flagged"]}
+        self.assertEqual(groups, {frozenset(g) for g in (["a1", "a2", "a3"], ["b"], ["c"], ["n1", "n2"], ["n3"])})
+        self.assertEqual(rep["flag_counts"], {"code_shaped_token_near_code_word": 5, "auth_mail_no_code": 3})
+        self.assertTrue(all(show(str(folder), ref) for r in rep["flagged"] for ref in r.get("also", [])))
+
     def test_contribute_two_steps(self) -> None:
         path = self.tmp / "m.eml"
         path.write_bytes(eml("Your Example sign-in code",
