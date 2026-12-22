@@ -357,6 +357,9 @@ _PROMO_OVERRIDE_RE = re.compile(
     r"security\s+code|(?:log[- ]?in|sign[- ]?in)\s+code|steam\s+guard|reset\s+your\s+password)\b",
     re.I,
 )
+_PROMO_CODE_SUBJECT_RE = re.compile(
+    r"\b(?:promo(?:tion(?:al)?)?|discount|coupon|voucher|referral|gift(?:\s*card)?)\s+code\b", re.I
+)
 _PAYMENT_AUTH_CODE_RE = re.compile(r"\bauthori[sz]ation\s+code\b", re.I)
 _DECORATION_LINE_RE = re.compile(r"^[*_=~#.-]+$")
 
@@ -1015,6 +1018,11 @@ def extract_otp_codes(
     if raw_candidates and not _FALLBACK_SUBJECT_RE.search(masked_subject) and not _STRONG_AUTH_NEAR_RE.search(combined):
         # No sign-in wording anywhere: a word+number token (HOLIDAY24, MAKE2024) is a promo code.
         raw_candidates = [c for c in raw_candidates if not re.fullmatch(r"[A-Z]{5,}\d{2,4}", str(c["raw_code"]))]
+    if raw_candidates and _PROMO_CODE_SUBJECT_RE.search(masked_subject) and not _PROMO_OVERRIDE_RE.search(combined):
+        # "Your promo code" in the subject, "sign in and enter this code: X" in the body: the body's
+        # context check never sees the subject. Only the phrase "promo code" counts: a lone "shop" or
+        # "rewards" is often the sender's name ("Sign in to Example Shop").
+        raw_candidates = []
     for idx, cand in enumerate(raw_candidates):
         score = (
             conf_rank.get(cand["confidence"], 0),

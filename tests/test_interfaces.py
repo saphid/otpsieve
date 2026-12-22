@@ -157,6 +157,45 @@ class TestSourcesAuditContribute(unittest.TestCase):
         self.assertNotIn("kx7q", shown)
         self.assertIn("code", shown)
 
+    def _audit(self, mails: dict[str, bytes]) -> dict[str, dict[str, object]]:
+        folder = Path(tempfile.mkdtemp(dir=self.tmp))
+        for name, raw in mails.items():
+            (folder / f"{name}.eml").write_bytes(raw)
+        return {Path(r["ref"]).stem: r for r in audit(str(folder))["flagged"]}
+
+    def test_audit_skips_codes_named_as_something_else(self) -> None:
+        # From a contributor's audit: discount codes and a registrant's postal code came up as misses.
+        postal = eml("Action required: verify your contact information",
+                     "To confirm your registrant email, click the link below.\n\nPostal Code\n94107\n")
+        flagged = self._audit({
+            "discount": eml("Save 20% on your next domain", "Use discount code SAVE2DAY24 at checkout for 20% off."),
+            "security": eml("Security news", "Security week: use promo code SAVE2DAY24 today."),
+            "postal": postal,
+        })
+        self.assertEqual(flagged, {})
+        path = self.tmp / "postal.eml"
+        path.write_bytes(postal)
+        self.assertIn("Postal Code", show(str(path), str(path))["body"])  # the skeleton says what the number is
+
+    def test_audit_hints_but_still_lists_possible_misses(self) -> None:
+        flag = "code_shaped_token_near_code_word"
+        flagged = self._audit({
+            "footer": eml("Your Example code", "Here is the code to get into your account: kx7q-9p2\n\nShop our winter sale"),
+            "credit": eml("Your credit code", "Here is your credit code.\n\nCode: 4H7KQ2PX\n\nRedeem it in the dashboard."),
+            "product": eml("Log in to Example", "Your product login code kx7q-9p2 is ready"),
+            "both": eml("Sign in to Example", "Sign in to Example: https://example.com/login?token=abc or use code kx7q-9p2"),
+            "link": eml("Sign in to Example", "Sign in to Example: https://example.com/login?token=abc"),
+            "notice": eml("New sign-in to your account", "A new sign-in to your account. Was this you? Verify your identity."),
+        })
+        for name, hint in {"footer": "promo_or_booking", "credit": "promo_or_booking", "product": None, "both": None}.items():
+            with self.subTest(name):
+                self.assertIn(flag, flagged[name]["flags"])  # type: ignore[arg-type]
+                self.assertEqual(flagged[name].get("hint"), hint)
+        for name, hint in {"link": "link", "notice": "sign_in_notice"}.items():
+            with self.subTest(name):
+                self.assertEqual((flagged[name]["flags"], flagged[name]["hint"]), (["auth_mail_no_code"], hint))
+        self.assertNotIn("token=abc", json.dumps(flagged))
+
     def test_contribute_two_steps(self) -> None:
         path = self.tmp / "m.eml"
         path.write_bytes(eml("Your Example sign-in code",

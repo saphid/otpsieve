@@ -441,10 +441,23 @@ class TestExtraction(unittest.TestCase):
             ("Conference", "RESET Challenge Conference Call",
              "Confirm attendance. Call-in Number: +1-800-555-0199 Access Code 824411"),
             ("Request id", "Verify your device (request id: 1234abcd)", "Approve this request. Reference 99887766."),
+            # Contributor audit: the promo wording is only in the subject.
+            ("Subject promo", "Your Cloudflare promo code",
+             "Sign in to your dashboard and enter this code: PRO50OFF2\nThe code expires in 30 days."),
         ]
         for name, subject, body in none_cases:
             with self.subTest(name):
                 self.assertIsNone(extract_otp_codes(subject, "", body)["code"])
+
+    def test_shop_or_hotel_name_in_the_subject_keeps_the_login_code(self) -> None:
+        for subject, body in [
+            ("Sign in to Shop", "Your code is 482913. It expires in 10 minutes."),
+            ("Log in to Example Rewards", "Your code is 482913. It expires in 10 minutes."),
+            ("Your guest access", "Enter this code to sign in: 482913"),
+            ("Your Hotel Example login", "Your code: 482913"),
+        ]:
+            with self.subTest(subject):
+                self.assertEqual(extract_otp_codes(subject, "", body)["code"], "482913")
 
     def test_rejects_false_positives_strictly(self) -> None:
         # Years, dates, times, currency, CSS hex, phone, address/zip, order/invoice, promo, SHA256
