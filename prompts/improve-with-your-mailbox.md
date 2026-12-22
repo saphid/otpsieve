@@ -37,6 +37,8 @@ cases for a pull request.
    - (c) a sign-in *link* with no code;
    - (d) not auth mail at all: newsletters, receipts, shipping, promos.
 
+   A `hint` is a guess that saves time, not a verdict: `link` and `sign_in_notice` usually mean no code
+   was sent, `promo_or_booking` usually means (d) but can be a login code above a sale footer.
    Use `otpsieve audit SOURCE --show REF` when the row isn't enough. Group similar rows by sender
    domain and wording.
 4. For every (a) or (b), ask me to open the message myself and confirm. Then ask me to save it as

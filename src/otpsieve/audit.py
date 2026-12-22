@@ -21,22 +21,43 @@ from collections import Counter
 from typing import Any
 
 from . import _parse, extract
+from ._extract import _NON_AUTH_MODIFIER_RE, _PROMO_OR_BOOKING_NEAR_RE, _PROMO_OVERRIDE_RE
 from .mailbox import _from_domain, get_message, iter_messages
 
 # Fixed, hand-written vocabulary. Only these words are ever shown from a message.
 VOCAB = frozenset("""
 a access account activate activation address all amount and app are as at auth authentication authenticator
-authorisation authorization below billed booking browser by can card change charge code codes complete confirm
-confirmation copy credit customer dear device dialog did didn't discount do don't email ending enter expire
-expires following for from gift hello here hi id if in invoice is it key link log login logged member membership
-minute minutes never new not number of on one one-time only or order otp page passcode password payment pin
-please promo receipt recovery ref reference request requested reset secure security send sent share sign
-sign-in signed someone subscription temporary the this ticket to token total transaction two-factor two-step
-use used valid verification verify voucher was we welcome will you your
+authorisation authorization below billed billing booking browser by can card change charge checkout code codes
+complete confirm confirmation country coupon copy credit customer dear device dialog did didn't discount do
+don't email ending enter error exit expire expires following for from gift hello here hi id if in invoice is it
+key link log login logged member membership minute minutes never new not number of off offer on one one-time
+only or order otp page passcode password payment pin please postal postcode promo receipt recovery redeem ref
+reference request requested reset sale secure security send sent share sign sign-in signed someone status
+subscription temporary the this ticket to token total transaction two-factor two-step use used valid
+verification verify voucher was we welcome will you your zip
 """.split())
 
 _ANCHOR_RE = re.compile(r"\b(?:code|pin|passcode|otp|password|verification|security)\b", re.I)
 _TOKEN_RE = re.compile(r"(?<![\w@/.-])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{2,8})*(?![\w@/-])")
+# Sign-in alerts are auth mail with nothing to extract; saying so lets a reviewer leave them for last.
+_NOTICE_RE = re.compile(
+    r"\bnew\s+(?:sign[- ]?in|log[- ]?in|device|browser)\b|\b(?:signed|logged)\s+in\s+(?:from|on|to)\b"
+    r"|\bwas\s+(?:this|it)\s+you\b|\bif\s+this\s+was\s+(?:not\s+)?you\b",
+    re.I,
+)
+
+
+def _named_as_other_code(text: str, start: int, end: int) -> bool:
+    """The code word closest before the token names another kind of code: "discount code SAVE20",
+    "Postal Code 94107". Only the word right before it counts, so "product login code" stays in."""
+    at = max((m.start() for m in _ANCHOR_RE.finditer(text, start, end)), default=start)
+    before = text[max(0, at - 24):at].rstrip()
+    return any(m.end() == len(before) for m in _NON_AUTH_MODIFIER_RE.finditer(before))
+
+
+def _promo_near(subject: str, text: str, start: int, end: int) -> bool:
+    near = subject + "\n" + text[max(0, start - 200):end + 200]
+    return bool(_PROMO_OR_BOOKING_NEAR_RE.search(near)) and not _PROMO_OVERRIDE_RE.search(near)
 
 
 def shape(text: str) -> str:
@@ -61,12 +82,12 @@ def _read(raw: bytes) -> tuple[str, str, list[str], Any]:
     """
     subject, plain, html_text = _parse(raw)
     body = plain if plain.strip() else html_text
-    res = extract(subject, body)
+    res = extract(subject, body, include_links=True)
     texts = [subject, body]
     if html_text and body is not html_text:
         texts.append(html_text)
         if res.code is None:
-            alt = extract(subject, html_text)
+            alt = extract(subject, html_text, include_links=True)
             if alt.code or (alt.auth_context and not res.auth_context):
                 res, body = alt, html_text
     return subject, body, texts, res
@@ -89,13 +110,28 @@ def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
     for text in texts:
         for a in _ANCHOR_RE.finditer(text):
             t = _TOKEN_RE.search(text, a.end(), a.end() + 80)
-            if t and not re.fullmatch(r"(?:19|20)\d\d", t.group(0)):
+            if (
+                t
+                and not re.fullmatch(r"(?:19|20)\d\d", t.group(0))
+                and not _named_as_other_code(text, a.start(), t.start())
+            ):
                 row["flags"].append("code_shaped_token_near_code_word")
                 row["suspect_shape"] = shape(t.group(0))
                 row["context"] = skeleton(text, t.start(), t.end())
+                # A hint, never a reason to drop the row: a login code above a "shop our sale" footer
+                # is exactly the miss this audit exists to find.
+                if _promo_near(subject, text, t.start(), t.end()):
+                    row["hint"] = "promo_or_booking"
                 break
         if "suspect_shape" in row:
             break
+    else:
+        # Only with no suspicious token: a mail can carry both a link and a code that was missed.
+        if res.auth_context:
+            if res.links:
+                row["hint"] = "link"
+            elif any(_NOTICE_RE.search(t) for t in texts):
+                row["hint"] = "sign_in_notice"
     return row
 
 
