@@ -81,6 +81,12 @@ def _files(root: Path) -> Iterator[Message]:
         yield Message(str(p), raw, _date_of(raw))
 
 
+def _box_messages(box: mailbox.Mailbox, prefix: str) -> Iterator[Message]:
+    for key, message in box.iteritems():
+        raw = message.as_bytes()
+        yield Message(f"{prefix}{key}", raw, _date_of(raw))
+
+
 def iter_messages(source: str, *, since: int | None = None, limit: int | None = None) -> Iterator[Message]:
     """Messages from ``source``, newest-first for IMAP, file order otherwise. ``since`` is in seconds."""
     cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=since) if since else None
@@ -91,10 +97,10 @@ def iter_messages(source: str, *, since: int | None = None, limit: int | None = 
     box: mailbox.Mailbox | None = None
     if path.is_dir() and (path / "cur").is_dir() and (path / "new").is_dir():
         box = mailbox.Maildir(str(path), create=False)
-        items: Iterator[Message] = (Message(str(k), m.as_bytes(), _date_of(m.as_bytes())) for k, m in box.items())
+        items = _box_messages(box, "")
     elif path.is_file() and path.suffix.lower() not in (".eml", ".emlx"):
         box = mailbox.mbox(str(path), create=False)
-        items = (Message(f"mbox:{k}", m.as_bytes(), _date_of(m.as_bytes())) for k, m in box.items())
+        items = _box_messages(box, "mbox:")
     elif path.exists():
         items = _files(path)
     else:
