@@ -26,9 +26,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install ruff mypy
-      - run: ruff check src tests verify conformance
-      - run: mypy
+      - name: Run Ruff and mypy once per matrix
+        if: strategy.job-index == 0
+        run: |
+          pip install ruff mypy
+          ruff check src tests verify conformance
+          mypy
       - name: Unit tests and synthetic harness (ratchet)
         run: |
           PYTHONPATH=src:. python -m verify &
