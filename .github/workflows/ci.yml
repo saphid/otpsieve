@@ -1,19 +1,37 @@
 name: ci
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       matrix:
         python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: pip install ruff mypy
       - run: ruff check src tests verify conformance
       - run: mypy
-      - run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - name: synthetic harness (ratchet)
-        run: PYTHONPATH=src:. python -m verify
+      - name: Unit tests and synthetic harness (ratchet)
+        run: |
+          PYTHONPATH=src:. python -m verify &
+          verify_pid=$!
+          PYTHONPATH=src python -m unittest discover -s tests -v
+          wait "$verify_pid"
