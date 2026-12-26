@@ -116,6 +116,21 @@ _ANCHOR_COMPACT_RE = re.compile(
     re.I,
 )
 
+# Match-ID code straight after a named anchor ("Verification code: Q2468-135790"). A regex of its
+# own, so no other pattern ever matches the shape: added to a shared pattern, it made those
+# patterns swallow a real code next to a match-ID shaped number, reject the lot and skip the code.
+# The gap follows _ANCHOR_BEFORE_RE and _ANCHOR_COMPACT_RE (whitespace, or ":"/"=" without), but
+# with no "for <words>" clause and a case-sensitive letter, for the same reason.
+_ANCHOR_MATCH_ID_RE = re.compile(
+    rf"(?P<anchor>\b{_ANCHOR_BEFORE_PAT}\b)"
+    rf"(?P<mid>(?:\s+below)?(?:\s+(?:is|are))?"
+    rf"(?:(?:\s*[:=\-—–])?(?:(?:[ \t]*\n){{1,2}}[ \t]*|[ \t]+)|\s*[:=]\s*)"
+    rf"[*_`\"'\[\(]{{0,2}})"
+    rf"(?P<token>(?-i:[A-Z])?\d{{4}}-\d{{6}})"
+    rf"(?![A-Za-z0-9]|{_KEY_SEGMENT_AHEAD})",
+    re.I,
+)
+
 _CODE_BEFORE_ANCHOR_RE = re.compile(
     rf"(?<![A-Za-z0-9#$€£¥+./-])"
     rf"(?P<token>{_CODE_TOKEN_PAT})"
@@ -413,7 +428,12 @@ def _looks_like_brand(tok: str) -> bool:
 
 
 def _classify_token(
-    raw_token: str, *, allow_generic_prefix: bool, allow_mixed_case: bool = False, allow_long_numeric: bool = False
+    raw_token: str,
+    *,
+    allow_generic_prefix: bool,
+    allow_mixed_case: bool = False,
+    allow_long_numeric: bool = False,
+    allow_match_id: bool = False,
 ) -> tuple[str, str] | None:
     """Validate and normalize a candidate code token. Returns (normalized_code, kind) or None."""
     tok = raw_token.strip()
@@ -427,6 +447,13 @@ def _classify_token(
         if prefix in _DISALLOWED_PREFIXES and not allow_generic_prefix:
             return None
         return digits, "prefixed"
+
+    # 1b. Match-ID prefixed code ("Q2468-135790"): the sign-in page shows the ID, the user types
+    # the six digits. Only straight after a named code anchor ("verification code:"). After a bare
+    # "Company code:" label, or before an anchor, it is an account, order or phone number.
+    m_match_id = re.fullmatch(r"[A-Z]?\d{4}-(\d{6})", tok)
+    if m_match_id:
+        return (m_match_id.group(1), "match_id") if allow_match_id else None
 
     # 2. Spaced or hyphenated 6-8 digit code
     if re.fullmatch(r"\d{4}[- ]\d{4}|\d{3}[- ]\d{4}|\d{4}[- ]\d{3}|\d{3}[- ]\d{3}|\d{2}[- ]\d{2}[- ]\d{2}|\d(?: \d){5,7}", tok):
@@ -830,12 +857,14 @@ def extract_otp_codes(
         directly_anchored: bool,
         allow_mixed_case: bool = False,
         allow_long_numeric: bool = False,
+        allow_match_id: bool = False,
     ) -> None:
         classified = _classify_token(
             raw_token,
             allow_generic_prefix=directly_anchored,
             allow_mixed_case=allow_mixed_case,
             allow_long_numeric=allow_long_numeric,
+            allow_match_id=allow_match_id,
         )
         if classified is None:
             return
@@ -868,7 +897,7 @@ def extract_otp_codes(
             continue
 
         # Pass 1: Anchor before code (whitespace/newline or compact colon/equals)
-        for pattern in (_ANCHOR_BEFORE_RE, _ANCHOR_COMPACT_RE):
+        for pattern in (_ANCHOR_BEFORE_RE, _ANCHOR_COMPACT_RE, _ANCHOR_MATCH_ID_RE):
             for m in pattern.finditer(text):
                 if capped():
                     break
@@ -890,6 +919,7 @@ def extract_otp_codes(
                     confidence="high",
                     directly_anchored=True,
                     allow_mixed_case=any(ch.islower() for ch in tok),
+                    allow_match_id=pattern is _ANCHOR_MATCH_ID_RE,
                 )
 
         # Pass 2: Code before anchor on the same line (e.g. "482910 is your Google verification code")
@@ -1007,6 +1037,7 @@ def extract_otp_codes(
         "prefixed": 7,
         "spaced_numeric": 6,
         "numeric": 5,
+        "match_id": 5,
         "alphanumeric": 4,
         "alphanumeric_mixed": 3,
         "alphanumeric_short": 2,
