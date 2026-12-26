@@ -6,6 +6,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -42,9 +43,8 @@ class TestApi(unittest.TestCase):
         self.assertEqual(extract_eml(EML).links, [])
 
     def test_cli_json_and_raw(self) -> None:
-        tmp = Path(self._testMethodName + ".eml")
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())) / "message.eml"
         tmp.write_bytes(EML)
-        self.addCleanup(tmp.unlink)
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(main([str(tmp)]), 0)
