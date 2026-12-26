@@ -142,6 +142,15 @@ class TestSourcesAuditContribute(unittest.TestCase):
                 self.assertEqual(rep["messages"], n)
                 self.assertEqual(rep["codes_found"], n - 2)
 
+    def test_audit_limit_stops_before_a_broken_mbox_envelope(self) -> None:
+        path = self.tmp / "box.mbox"
+        path.write_bytes(
+            b"From sender@example.com Fri Dec 18 10:00:00 2026\n" + LOGIN
+            + b"\nFrom \xff Fri Dec 18 10:01:00 2026\n" + ORDER
+        )
+        report = audit(str(path), limit=1)
+        self.assertEqual((report["messages"], report["codes_found"]), (1, 1))
+
     def test_audit_never_shows_a_code(self) -> None:
         folder = self.tmp / "eml"
         folder.mkdir()
