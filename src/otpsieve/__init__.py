@@ -83,11 +83,8 @@ def _inline_parts(root: Any, limit: int = 500) -> Any:
             yield part
 
 
-def _part_text(msg: EmailMessage, subtype: str) -> str:
-    """Every inline text/<subtype> part, in order (``multipart/mixed`` mail can split the text)."""
-    texts = [_decode(part) for part in _inline_parts(msg) if part.get_content_type() == f"text/{subtype}"]
-    text = "\n".join(t for t in texts if t)
-    return html_to_text(text) if subtype == "html" else text
+def _html_text(parts: list[EmailMessage]) -> str:
+    return html_to_text("\n".join(filter(None, map(_decode, parts)))) if parts else ""
 
 
 def _strip_emlx(raw: bytes) -> bytes:
@@ -98,7 +95,8 @@ def _strip_emlx(raw: bytes) -> bytes:
     return raw
 
 
-def _parse(raw: bytes | str) -> tuple[str, str, str]:
+def _parse(raw: bytes | str) -> tuple[str, str, list[EmailMessage]]:
+    """Read inline parts in order. Leave HTML undecoded until a caller needs it."""
     if isinstance(raw, str):
         raw = raw.encode("utf-8", "surrogateescape")
     raw = _strip_emlx(raw)
@@ -107,17 +105,23 @@ def _parse(raw: bytes | str) -> tuple[str, str, str]:
     except RecursionError:  # absurdly nested MIME: read the headers, give up on the body
         head = email.message_from_bytes(raw.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0],
                                         policy=email.policy.default)
-        return str(head.get("subject", "")), "", ""
+        return str(head.get("subject", "")), "", []
     assert isinstance(msg, EmailMessage)
-    if not msg.is_multipart() and msg.get_content_maintype() != "text":
-        return str(msg.get("subject", "")), "", ""
-    return str(msg.get("subject", "")), _part_text(msg, "plain"), _part_text(msg, "html")
+    plain: list[str] = []
+    html_parts: list[EmailMessage] = []
+    for part in _inline_parts(msg):
+        content_type = part.get_content_type()
+        if content_type == "text/plain":
+            plain.append(_decode(part))
+        elif content_type == "text/html":
+            html_parts.append(part)
+    return str(msg.get("subject", "")), "\n".join(filter(None, plain)), html_parts
 
 
 def parse_eml(raw: bytes | str) -> tuple[str, str]:
     """(subject, body text) of a raw message: the text/plain part, or the flattened HTML part."""
-    subject, plain, html_text = _parse(raw)
-    return subject, plain if plain.strip() else html_text
+    subject, plain, html_parts = _parse(raw)
+    return subject, plain if plain.strip() else _html_text(html_parts)
 
 
 def extract_eml(raw: bytes | str, *, include_links: bool = False) -> Result:
@@ -126,9 +130,12 @@ def extract_eml(raw: bytes | str, *, include_links: bool = False) -> Result:
     The plain part is read first; if it has no code (some senders put only "view this email in
     your browser" there), the HTML part is read too.
     """
-    subject, plain, html_text = _parse(raw)
+    subject, plain, html_parts = _parse(raw)
     res = extract(subject, plain, include_links=include_links)
-    if html_text and (res.code is None or (include_links and not res.links)):
+    if res.code is not None and (not include_links or res.links):
+        return res
+    html_text = _html_text(html_parts)
+    if html_text:
         alt = extract(subject, html_text, include_links=include_links)
         links = list(dict.fromkeys(res.links + alt.links))
         best = res if res.code else alt

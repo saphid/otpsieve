@@ -10,8 +10,9 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
-from otpsieve import Result, extract, extract_eml
+from otpsieve import Result, extract, extract_eml, parse_eml
 from otpsieve.cli import main
 
 EML = (
@@ -41,6 +42,17 @@ class TestApi(unittest.TestCase):
         self.assertEqual(res.code, "482913")
         self.assertEqual(res.links, ["https://example.com/login?t=1"])
         self.assertEqual(extract_eml(EML).links, [])
+
+    def test_plain_code_skips_html_unless_links_are_missing(self) -> None:
+        plain = b"Your sign-in code is 735194."
+        raw = EML.replace(b"--b\r\n", b"--b\r\nContent-Type: text/plain\r\n\r\n" + plain + b"\r\n--b\r\n")
+        with mock.patch("otpsieve.html_to_text", side_effect=AssertionError("unused HTML")):
+            self.assertEqual(extract_eml(raw).code, "735194")
+            self.assertEqual(parse_eml(raw)[1], plain.decode())
+        res = extract_eml(raw, include_links=True)
+        self.assertEqual(res.code, "735194")
+        self.assertEqual(res.links, ["https://example.com/login?t=1"])
+        self.assertEqual(extract_eml(raw.replace(plain, b"View online.")).code, "482913")
 
     def test_cli_json_and_raw(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())) / "message.eml"

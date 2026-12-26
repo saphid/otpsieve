@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from typing import Any
 
-from . import _parse, extract
+from . import _html_text, _parse, extract
 from ._extract import _NON_AUTH_MODIFIER_RE, _PROMO_OR_BOOKING_NEAR_RE, _PROMO_OVERRIDE_RE
 from .mailbox import _from_domain, get_message, iter_messages
 
@@ -84,7 +84,8 @@ def _read(raw: bytes) -> tuple[str, str, list[str], Any]:
     The plain part is tried first, then the HTML part (a plain part is often just "view this
     email in your browser").
     """
-    subject, plain, html_text = _parse(raw)
+    subject, plain, html_parts = _parse(raw)
+    html_text = _html_text(html_parts)
     body = plain if plain.strip() else html_text
     res = extract(subject, body, include_links=True)
     texts = [subject, body]

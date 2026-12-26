@@ -77,6 +77,10 @@ $ otpsieve audit ~/Downloads/Takeout/Mail/All\ mail\ Including\ Spam\ and\ Trash
 null out). With `OTPSIEVE_IMAP_URL` and `OTPSIEVE_IMAP_PASSWORD` set it also offers `latest_code`,
 which waits for a code to land in that mailbox.
 
+For repeated calls, keep one MCP session open so you pay the startup cost once. If you already
+have the subject and body, pass them directly to `extract_code` to skip MIME parsing. Pass `eml`
+when you need the server to check the HTML alternative for a missing code or link.
+
 **Claude Code**
 
 ```console
