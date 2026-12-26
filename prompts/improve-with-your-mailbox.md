@@ -37,12 +37,13 @@ cases for a pull request.
    - (c) a sign-in *link* with no code;
    - (d) not auth mail at all: newsletters, receipts, shipping, promos.
 
-   `also` lists more messages from that sender with the same wording: judge the row once. A long list
-   can be a harmless footer, or a service whose codes are always missed.
+   `also` lists messages from the same sender with matching skeletons. The excerpt can hide a
+   difference earlier in the message. If the code's purpose is unclear, compare
+   `otpsieve audit SOURCE --show REF` for the row and its `also` refs before dismissing the group.
+   Ask once per distinct finding.
    A `hint` is a guess that saves time, not a verdict: `link` and `sign_in_notice` usually mean no code
    was sent, `promo_or_booking` usually means (d) but can be a login code above a sale footer.
-   Use `otpsieve audit SOURCE --show REF` when the row isn't enough. Group similar rows by sender
-   domain and wording.
+   Group similar rows by sender domain and wording.
 4. For every (a) or (b), ask me to open the message myself and confirm. Then ask me to save it as
    `.eml` somewhere under `/tmp`.
 5. Run `otpsieve contribute /tmp/message.eml`.

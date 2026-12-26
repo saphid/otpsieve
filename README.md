@@ -95,8 +95,18 @@ turns one of those emails into a redacted test case for a PR. See
 ```console
 $ PYTHONPATH=src python -m unittest discover -s tests     # unit, interface, contributed and conformance tests
 $ PYTHONPATH=src:. python -m verify                       # synthetic harness and ratchet
+$ PYTHONPATH=src:. python -m verify.agent_triage          # offline mailbox triage exercise
 $ PYTHONPATH=src:. python conformance/build.py            # refresh reference answers after an extractor change
 ```
+
+The triage exercise runs `audit` and `show` on nine invented messages in a temporary mbox.
+It compares scripted decisions about which misses to ask the user to confirm. For this exercise,
+a promo hint needs both “enter” and “account” in the longer skeleton to warrant confirmation.
+Checking only the first message in a group misses a login. No model or mail account is involved.
+
+Add `--task` to see the instructions and redacted evidence. Pipe a JSON array of selected refs
+into the same command with `--score` to grade your answer. Each missed ref, extra ref or duplicate
+counts as an error. The command exits with status 1 for any errors.
 
 Porting to another language? `conformance/cases.jsonl` holds every synthetic case with this
 implementation's answer. A port that matches every `reference` behaves the same.
