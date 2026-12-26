@@ -40,7 +40,7 @@ MISSED = eml("Account notice", "Use the code below on the website when asked.\n\
 class TestHttpApi(unittest.TestCase):
     def setUp(self) -> None:
         self.httpd = make_server("127.0.0.1", 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.httpd.server_port}"
 
     def tearDown(self) -> None:
@@ -130,6 +130,7 @@ class TestSourcesAuditContribute(unittest.TestCase):
             (folder / f"{name}.eml").write_bytes(raw)
         (folder / "apple.emlx").write_bytes(b"%d\n" % len(LOGIN) + LOGIN + b"<?xml version=\"1.0\"?><plist/>")
         box = mailbox.mbox(str(self.tmp / "box.mbox"))
+        self.addCleanup(box.close)
         md = mailbox.Maildir(str(self.tmp / "Maildir"))
         for raw in self.msgs.values():
             box.add(mailbox.mboxMessage(raw))
@@ -400,7 +401,7 @@ class TestPrePublishReview(unittest.TestCase):
         import time
 
         httpd = make_server("127.0.0.1", 0)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         try:
             with socket.create_connection(("127.0.0.1", httpd.server_port), timeout=10) as s:
                 s.sendall(b"POST /extract HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
