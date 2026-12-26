@@ -74,35 +74,48 @@ def _date_of(raw: bytes) -> dt.datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
 
 
-def _files(root: Path) -> Iterator[Message]:
+def _files(root: Path, ref: str | None) -> Iterator[Message]:
     paths = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.suffix.lower() in (".eml", ".emlx"))
     for p in paths:
+        if ref is not None and str(p) != ref:
+            continue
         raw = p.read_bytes()
         yield Message(str(p), raw, _date_of(raw))
 
 
-def _box_messages(box: mailbox.Mailbox, prefix: str) -> Iterator[Message]:
-    for key, message in box.iteritems():
+def _box_messages(box: mailbox.Mailbox, prefix: str, ref: str | None) -> Iterator[Message]:
+    for key in box.iterkeys():
+        name = f"{prefix}{key}"
+        if ref is not None and name != ref:
+            continue
+        message = box.get(key)
+        if message is None:
+            continue
         raw = message.as_bytes()
-        yield Message(f"{prefix}{key}", raw, _date_of(raw))
+        yield Message(name, raw, _date_of(raw))
 
 
 def iter_messages(source: str, *, since: int | None = None, limit: int | None = None) -> Iterator[Message]:
     """Messages from ``source``, newest-first for IMAP, file order otherwise. ``since`` is in seconds."""
-    cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=since) if since else None
     if source.startswith(("imap://", "imaps://")):
         yield from imap_recent(source, since=since or 30 * 86400, limit=limit)
         return
+    yield from _iter_local(source, since=since, limit=limit)
+
+
+def _iter_local(source: str, *, since: int | None = None, limit: int | None = None,
+                ref: str | None = None) -> Iterator[Message]:
+    cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=since) if since else None
     path = Path(source).expanduser()
     box: mailbox.Mailbox | None = None
     if path.is_dir() and (path / "cur").is_dir() and (path / "new").is_dir():
         box = mailbox.Maildir(str(path), create=False)
-        items = _box_messages(box, "")
+        items = _box_messages(box, "", ref)
     elif path.is_file() and path.suffix.lower() not in (".eml", ".emlx"):
         box = mailbox.mbox(str(path), create=False)
-        items = _box_messages(box, "mbox:")
+        items = _box_messages(box, "mbox:", ref)
     elif path.exists():
-        items = _files(path)
+        items = _files(path, ref)
     else:
         raise FileNotFoundError(source)
     try:
@@ -262,7 +275,6 @@ def get_message(source: str, ref: str) -> Message:
                 conn.logout()
             except (imaplib.IMAP4.error, OSError):
                 pass
-    for msg in iter_messages(source):
-        if msg.ref == ref:
-            return msg
+    for msg in _iter_local(source, ref=ref):
+        return msg
     raise KeyError(ref)

@@ -151,6 +151,28 @@ class TestSourcesAuditContribute(unittest.TestCase):
         report = audit(str(path), limit=1)
         self.assertEqual((report["messages"], report["codes_found"]), (1, 1))
 
+    def test_show_skips_unrelated_files_and_rejects_outside_refs(self) -> None:
+        folder = self.tmp / "export"
+        folder.mkdir()
+        (folder / "a.eml").mkdir()
+        target = folder / "b.eml"
+        target.write_bytes(LOGIN)
+        outside = self.tmp / "outside.eml"
+        outside.write_bytes(ORDER)
+        self.assertEqual(show(str(folder), str(target))["code_shape"], "999999")
+        with self.assertRaises(KeyError):
+            show(str(folder), str(outside))
+
+    def test_show_skips_a_broken_earlier_mbox_envelope(self) -> None:
+        path = self.tmp / "box.mbox"
+        path.write_bytes(
+            b"From \xff Fri Dec 18 10:00:00 2026\n" + ORDER
+            + b"\nFrom sender@example.com Fri Dec 18 10:01:00 2026\n" + LOGIN
+        )
+        self.assertEqual(show(str(path), "mbox:1")["code_shape"], "999999")
+        with self.assertRaises(KeyError):
+            show(str(path), "mbox:01")
+
     def test_audit_never_shows_a_code(self) -> None:
         folder = self.tmp / "eml"
         folder.mkdir()
