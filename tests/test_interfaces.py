@@ -152,6 +152,21 @@ class TestSourcesAuditContribute(unittest.TestCase):
                 self.assertEqual(rep["messages"], n)
                 self.assertEqual(rep["codes_found"], n - 2)
 
+    def test_audit_skips_unused_html_but_keeps_the_fallback(self) -> None:
+        path = self.tmp / "notice.eml"
+        plain = b"Your verification code is 482913."
+        raw = (b"Subject: Notice\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n"
+               b"--b\r\nContent-Type: text/plain\r\n\r\n" + plain + b"\r\n--b\r\n"
+               b"Content-Type: text/html\r\n\r\n<p>Your verification code is 73519.</p>\r\n--b--\r\n")
+        path.write_bytes(raw)
+        with mock.patch("otpsieve.html_to_text", side_effect=AssertionError("unused HTML")):
+            self.assertEqual(audit(str(path))["codes_found"], 1)
+            self.assertEqual(show(str(path), str(path))["code_shape"], "999999")
+        for stub in (b"View online.", b"   "):
+            with self.subTest(stub=stub):
+                path.write_bytes(raw.replace(plain, stub))
+                self.assertEqual(show(str(path), str(path))["code_shape"], "99999")
+
     def test_audit_limit_stops_before_a_broken_mbox_envelope(self) -> None:
         path = self.tmp / "box.mbox"
         path.write_bytes(

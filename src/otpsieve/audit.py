@@ -85,17 +85,17 @@ def _read(raw: bytes) -> tuple[str, str, list[str], Any]:
     email in your browser").
     """
     subject, plain, html_parts = _parse(raw)
-    html_text = _html_text(html_parts)
-    body = plain if plain.strip() else html_text
-    res = extract(subject, body, include_links=True)
-    texts = [subject, body]
-    if html_text and body is not html_text:
+    if not plain.strip():
+        body = _html_text(html_parts)
+        return subject, body, [subject, body], extract(subject, body, include_links=True)
+    res = extract(subject, plain, include_links=True)
+    texts = [subject, plain]
+    if res.code is None and (html_text := _html_text(html_parts)):
         texts.append(html_text)
-        if res.code is None:
-            alt = extract(subject, html_text, include_links=True)
-            if alt.code or (alt.auth_context and not res.auth_context):
-                res, body = alt, html_text
-    return subject, body, texts, res
+        alt = extract(subject, html_text, include_links=True)
+        if alt.code or (alt.auth_context and not res.auth_context):
+            return subject, html_text, texts, alt
+    return subject, plain, texts, res
 
 
 def audit_message(ref: str, raw: bytes) -> dict[str, Any]:
