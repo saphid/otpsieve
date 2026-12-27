@@ -55,6 +55,7 @@ def since_seconds(spec: str) -> int:
 
 
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
+_HEADER_PROBE = 8 * 1024
 
 
 def _headers(raw: bytes) -> email.message.Message:
@@ -67,7 +68,11 @@ def _headers(raw: bytes) -> email.message.Message:
 
 
 def _date_of(raw: bytes) -> dt.datetime | None:
-    value = _headers(raw).get("Date")
+    return _header_date(_headers(raw))
+
+
+def _header_date(headers: email.message.Message) -> dt.datetime | None:
+    value = headers.get("Date")
     if not value:
         return None
     try:
@@ -83,7 +88,7 @@ def _files(root: Path, ref: str | None, cutoff: dt.datetime | None) -> Iterator[
         if ref is not None and str(p) != ref:
             continue
         with p.open("rb", buffering=0) as fh:
-            prefix = fh.read(8 * 1024) if cutoff else b""
+            prefix = fh.read(_HEADER_PROBE) if cutoff else b""
             have_headers = _HEADER_END.search(prefix) is not None
             date = _date_of(prefix) if have_headers else None
             if cutoff and date and date < cutoff:
@@ -92,12 +97,33 @@ def _files(root: Path, ref: str | None, cutoff: dt.datetime | None) -> Iterator[
         yield Message(str(p), raw, date if have_headers else _date_of(raw))
 
 
-def _box_messages(box: mailbox.Mailbox, prefix: str, ref: str | None) -> Iterator[Message]:
+def _dated_maildir_message(box: mailbox.Maildir, key: str, cutoff: dt.datetime) -> mailbox.Message | None:
+    try:
+        fh = box.get_file(key)
+    except KeyError:
+        return None
+    with fh:
+        prefix = fh.read(_HEADER_PROBE)
+        if len(prefix) < _HEADER_PROBE:
+            return mailbox.MaildirMessage(prefix)
+        if end := _HEADER_END.search(prefix):
+            headers = email.parser.BytesHeaderParser().parsebytes(prefix[:end.end()])
+            date = _header_date(headers)
+            if date and date < cutoff:
+                return None
+        fh.seek(0)
+        return mailbox.MaildirMessage(fh)
+
+
+def _box_messages(box: mailbox.Mailbox, prefix: str, ref: str | None, cutoff: dt.datetime | None) -> Iterator[Message]:
     for key in box.iterkeys():
         name = f"{prefix}{key}"
         if ref is not None and name != ref:
             continue
-        message = box.get(key)
+        if cutoff and isinstance(box, mailbox.Maildir):
+            message = _dated_maildir_message(box, key, cutoff)
+        else:
+            message = box.get(key)
         if message is None:
             continue
         raw = message.as_bytes()
@@ -119,10 +145,10 @@ def _iter_local(source: str, *, since: int | None = None, limit: int | None = No
     box: mailbox.Mailbox | None = None
     if path.is_dir() and (path / "cur").is_dir() and (path / "new").is_dir():
         box = mailbox.Maildir(str(path), create=False)
-        items = _box_messages(box, "", ref)
+        items = _box_messages(box, "", ref, cutoff)
     elif path.is_file() and path.suffix.lower() not in (".eml", ".emlx"):
         box = mailbox.mbox(str(path), create=False)
-        items = _box_messages(box, "mbox:", ref)
+        items = _box_messages(box, "mbox:", ref, cutoff)
     elif path.exists():
         items = _files(path, ref, cutoff)
     else:
