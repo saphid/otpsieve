@@ -48,6 +48,65 @@ class TestExtraction(unittest.TestCase):
         self.assertEqual(r_bare["code"], "604912")
         self.assertEqual(r_bare["raw_code"], "604-912")
 
+    def test_match_id_prefixed_codes(self) -> None:
+        # Some identity providers prefix the code with a short match ID ("Q2468-") that the sign-in
+        # page already shows, so only the six digits after it are typed.
+        body = (
+            "Please use the following verification code: Q2468-135790 You can only use it once "
+            "and it will expire after 10min. If you did not request this, please ignore this email."
+        )
+        rl = extract_otp_codes("Verify your identity", "", body)
+        self.assertEqual(rl["code"], "135790")
+        self.assertEqual(rl["raw_code"], "Q2468-135790")
+        self.assertEqual(rl["confidence"], "high")
+
+        rd = extract_otp_codes("Your sign-in code", "", "Your sign-in code is 8024-617253.")
+        self.assertEqual(rd["code"], "617253")
+        self.assertEqual(rd["raw_code"], "8024-617253")
+
+        r_compact = extract_otp_codes("Verify", "", "Verification code:Q2468-135790")
+        self.assertEqual(r_compact["code"], "135790")
+
+        # A real match-ID code still beats a bare "<word> code:" footer.
+        r_subject = extract_otp_codes(
+            "Your verification code is Q2468-135790", "", "Enter it on the sign-in page.\n\nClient code: 4829"
+        )
+        self.assertEqual(r_subject["code"], "135790")
+
+        # Only a named code anchor before the token reads the shape. A match-ID shaped "Company code:"
+        # footer, or a number before the anchor, must not replace the real code.
+        for subject, text, want in (
+            ("Your verification code is 482913", "Enter 482913 to sign in.\n\nCompany code: 8024-617253", "482913"),
+            ("Sign in", "Your verification code is 482913.\n\nCompany code: 8024-617253", "482913"),
+            ("Sign in", "Your verification code is K7M9P2X4.\n\nCompany code: 8024-617253", "K7M9P2X4"),
+            ("Your verification code", "Use the code below to finish signing in.\n\n739104\n\nCompany code: 8024-617253", "739104"),
+            ("Verify your email", "Enter the code below on the verification page: 482913.\n\nCompany code: 8024-617253", "482913"),
+            ("Sign in", "Helpdesk 1800-555123 - 482913 is your code.", "482913"),
+            ("Sign in", "Case Q2468-135790 \u2014 482913 is your passcode.", "482913"),
+            ("Re: PIN-2026-041234", "Your verification code is 482913.", "482913"),
+            ("Sign in", "482913 is your verification code.\nBuild OTP-2026-041234", "482913"),
+            ("Account notice", "Your verification code for Acme is 482913\nOrder 8024-617253", "482913"),
+            ("Account notice", "Your verification code for Acme is 482913\nRef q2468-135790", "482913"),
+            ("Account notice", "Your verification code for your q2468-135790 Acme web code is 482913", "482913"),
+            # Only an unspaced hyphen joins the two parts, so nearby numbers stay separate.
+            ("Sign in", "Order 4829 - 135790 is your verification code.", "135790"),
+            ("Your login PIN", "Your login PIN is 4829 - 987654 is your ticket.", "4829"),
+        ):
+            self.assertEqual(extract_otp_codes(subject, "", text)["code"], want, text)
+
+        # Without a code anchor the same shape is an order, phone or reference number, even on its
+        # own line in an auth mail.
+        for subject, text in (
+            ("Your order has shipped", "Order Q2468-135790 is on its way."),
+            ("Verify your email", "Call us on 1300-246813 if you need help.\nVerify your email to continue."),
+            ("Verify your identity", "Your verification code:\nQ2468-135790-77"),
+            ("Verify your identity", "Your verification code:\nq2468-135790"),
+            ("Your verification code", "Use the code below to finish signing in.\n\n8024-617253\n"),
+            ("Verify your email", "Helpdesk 1800-555123 - your verification code is below."),
+            ("Log ready", "Attached: auth-otp-2026-041234.log"),
+        ):
+            self.assertIsNone(extract_otp_codes(subject, "", text)["code"], text)
+
     def test_uppercase_alphanumeric_codes_and_standalone_line(self) -> None:
         ra = extract_otp_codes(
             "Stripe verification",
