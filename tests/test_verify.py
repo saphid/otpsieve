@@ -23,24 +23,37 @@ class TestAgentTriage(unittest.TestCase):
     def test_only_skeletons_reach_the_task(self) -> None:
         data = task()
         report = data["report"]
-        self.assertEqual((report["messages"], report["codes_found"]), (9, 1))
-        self.assertEqual(set(data["show"]), {f"mbox:{i}" for i in range(2, 8)})
+        self.assertEqual((report["messages"], report["codes_found"]), (10, 1))
+        self.assertEqual(set(data["show"]), {f"mbox:{i}" for i in (2, 3, 4, 5, 6, 7, 9)})
         text = json.dumps(data).lower()
         for marker in ("week7day", "81342", "spring3day", "ax8a", "pq7j", "bz2m", "xb2m", "384291",
-                       "linkcanary", "https://", "sender@", "window"):
+                       "nd6t", "8c2", "linkcanary", "https://", "sender@", "window"):
             self.assertNotIn(marker, text)
 
     def test_grouped_login_needs_its_own_skeleton(self) -> None:
         data = task()
         group = next(row for row in data["report"]["flagged"] if row["ref"] == "mbox:3")
-        self.assertEqual(group["also"], ["mbox:4", "mbox:5"])
+        self.assertEqual(group["also"], ["mbox:4", "mbox:5", "mbox:9"])
         self.assertEqual(group["hint"], "promo_or_booking")
         self.assertNotIn("account", group["context"].lower())
         plans = replay(data)
         self.assertEqual(plans["all primary suspects"], ["mbox:2", "mbox:3", "mbox:7"])
         self.assertEqual(plans["skip promo hints"], ["mbox:7"])
         self.assertEqual(plans["check primary skeletons"], ["mbox:7"])
-        self.assertCountEqual(plans["check grouped skeletons"], ["mbox:4", "mbox:7"])
+        self.assertCountEqual(plans["check grouped skeletons"], ["mbox:4", "mbox:9", "mbox:7"])
+        self.assertCountEqual(plans["ask once per finding"], ["mbox:4", "mbox:7"])
+
+    def test_only_matching_wording_is_a_repeat_within_a_group(self) -> None:
+        data = task()
+        first, repeat = data["show"]["mbox:4"], data["show"]["mbox:9"]
+        self.assertEqual(first["body"], repeat["body"])
+        repeat["body"] = "Confirm your password reset. " + repeat["body"]
+        self.assertCountEqual(replay(data)["ask once per finding"], ["mbox:4", "mbox:9", "mbox:7"])
+
+    def test_either_copy_earns_credit_only_once(self) -> None:
+        self.assertEqual(score(["mbox:9", "mbox:7"]), {"correct": 2, "missed": 0, "extra": 0})
+        self.assertEqual(score(["mbox:4", "mbox:9", "mbox:7"]), {"correct": 2, "missed": 0, "extra": 1})
+        self.assertEqual(score(["mbox:4", "mbox:9"]), {"correct": 1, "missed": 1, "extra": 1})
 
     def test_grade_counts_duplicates_and_unknown_refs_as_extra(self) -> None:
         self.assertEqual(score(["mbox:7", "mbox:4"]), {"correct": 2, "missed": 0, "extra": 0})

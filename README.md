@@ -99,14 +99,17 @@ $ PYTHONPATH=src:. python -m verify.agent_triage          # offline mailbox tria
 $ PYTHONPATH=src:. python conformance/build.py            # refresh reference answers after an extractor change
 ```
 
-The triage exercise runs `audit` and `show` on nine invented messages in a temporary mbox.
+The triage exercise runs `audit` and `show` on ten invented messages in a temporary mbox.
 It compares scripted decisions about which misses to ask the user to confirm. For this exercise,
 a promo hint needs both “enter” and “account” in the longer skeleton to warrant confirmation.
-Checking only the first message in a group misses a login. No model or mail account is involved.
+Checking only the first message in a group misses a login. Asking about every match repeats
+the same question. The `ask once per finding` script compares the subject and body skeletons
+within each group. No model or mail account is involved.
 
 Add `--task` to see the instructions and redacted evidence. Pipe a JSON array of selected refs
-into the same command with `--score` to grade your answer. Each missed ref, extra ref or duplicate
-counts as an error. The command exits with status 1 for any errors.
+into the same command with `--score` to grade your answer. Either copy of a repeated finding
+earns credit. Each missed finding or extra ref, including a second copy, counts as an error.
+The command exits with status 1 for any errors.
 
 Porting to another language? `conformance/cases.jsonl` holds every synthetic case with this
 implementation's answer. A port that matches every `reference` behaves the same.
