@@ -6,12 +6,14 @@ import io
 import json
 import mailbox
 import os
+import random
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
-from contextlib import redirect_stdout
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -35,6 +37,14 @@ LOGIN = eml("Your Example sign-in code", f"Hi Sam, your sign-in code is {CODE}. 
 NOTION = eml("Your temporary login code", f"{LETTERS} Never share this code with anyone.")
 ORDER = eml("Your order has shipped", "Order 7731-2290 is on its way. Track parcel 99887766.")
 MISSED = eml("Account notice", "Use the code below on the website when asked.\n\nkx7q-9p2 (one-time use)")
+
+
+@contextmanager
+def fixed_redaction_draws() -> Iterator[None]:
+    """A random replacement can contain a fragment that a leak assertion looks for."""
+    with mock.patch("otpsieve.contribute.secrets") as secrets:
+        secrets.SystemRandom.return_value = random.Random(0)
+        yield
 
 
 class TestHttpApi(unittest.TestCase):
@@ -252,6 +262,7 @@ class TestSourcesAuditContribute(unittest.TestCase):
         self.assertEqual(rep["flag_counts"], {"code_shaped_token_near_code_word": 5, "auth_mail_no_code": 3})
         self.assertTrue(all(show(str(folder), ref) for r in rep["flagged"] for ref in r.get("also", [])))
 
+    @fixed_redaction_draws()
     def test_contribute_two_steps(self) -> None:
         path = self.tmp / "m.eml"
         path.write_bytes(eml("Your Example sign-in code",
@@ -348,6 +359,7 @@ class TestImap(unittest.TestCase):
 class TestPrePublishReview(unittest.TestCase):
     """Reproducers from the pre-publication review (all synthetic)."""
 
+    @fixed_redaction_draws()
     def test_contribute_never_leaks(self) -> None:
         cases = [
             ("Your temporary login code", "QvZkmx Never share this code with anyone.", ["QvZkmx"]),
@@ -473,6 +485,7 @@ class TestPrePublishRecheck(unittest.TestCase):
         text = json.dumps(contribute(eml(subject, body), **kw), ensure_ascii=False)  # type: ignore[arg-type]
         return [x for x in secrets if x in text]
 
+    @fixed_redaction_draws()
     def test_no_short_or_split_or_hyphenated_code_survives(self) -> None:
         for body, secrets in (
             ("Your verification code is XQZR.", ["XQZR"]),
@@ -505,6 +518,7 @@ class TestPrePublishRecheck(unittest.TestCase):
         out = contribute(eml("Hi", "Hi Jordan, your code is 482913"), replace={"Jordan": "Sam\\1"})
         self.assertIn("Hi Sam\\", out["body"])  # no re.error; the digit itself is randomised like any digit
 
+    @fixed_redaction_draws()
     def test_contribute_uses_html_behind_plain_stub(self) -> None:
         stub = (b"Subject: Account notice\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n"
                 b"--b\r\nContent-Type: text/plain\r\n\r\nView this email in your browser.\r\n--b\r\n"
@@ -556,6 +570,7 @@ class TestPostPublishCheck(unittest.TestCase):
         text = json.dumps(contribute(eml("Hi", body), **kw), ensure_ascii=False)  # type: ignore[arg-type]
         return [x for x in secrets if x in text]
 
+    @fixed_redaction_draws()
     def test_entities_scripts_and_hosts(self) -> None:
         for body, secrets in (
             ("<p>Your verification code is:</p><p>pqow&zwj;zmvt</p>", ["pqow", "zmvt"]),
