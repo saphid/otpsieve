@@ -18,7 +18,7 @@ import sys
 from typing import IO, Any
 
 from . import __version__
-from .server import handle_json
+from ._payload import handle_json
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
