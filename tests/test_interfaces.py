@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -197,6 +197,26 @@ class TestSourcesAuditContribute(unittest.TestCase):
         self.assertEqual(show(str(path), "mbox:1")["code_shape"], "999999")
         with self.assertRaises(KeyError):
             show(str(path), "mbox:01")
+
+    def test_since_skips_the_rest_of_an_old_file_after_its_headers(self) -> None:
+        path = self.tmp / "old.eml"
+        path.touch()
+        raw = b"Date: Mon, 01 Jan 2001 00:00:00 +0000\r\n\r\n" + b"x" * 65536
+        source = io.BytesIO(raw)
+        with mock.patch.object(Path, "open", return_value=nullcontext(source)):
+            self.assertEqual(audit(str(path), since=60)["messages"], 0)
+        self.assertLess(source.tell(), len(raw))
+
+    def test_since_reads_past_long_headers_and_keeps_undated_messages(self) -> None:
+        from otpsieve.mailbox import iter_messages
+
+        old = b"X-Pad: " + b"x" * 16384 + b"\nDate: Mon, 01 Jan 2001 00:00:00 +0000\n\nold"
+        (self.tmp / "a.emlx").write_bytes(b"%d\n" % len(old) + old + b"<plist/>")
+        body = b"Subject: Notice\n\nDate: Mon, 01 Jan 2001 00:00:00 +0000\n" + b"x" * 16384
+        (self.tmp / "b.eml").write_bytes(body)
+        (msg,) = iter_messages(str(self.tmp), since=60, limit=1)
+        self.assertEqual(msg.raw, body)
+        self.assertIsNone(msg.date)
 
     def test_audit_never_shows_a_code(self) -> None:
         folder = self.tmp / "eml"
