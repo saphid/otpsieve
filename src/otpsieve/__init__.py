@@ -17,7 +17,7 @@ from ._extract import extract_otp_codes
 from ._html import html_to_text
 
 __all__ = ["Result", "extract", "extract_eml", "extract_otp_codes", "html_to_text", "parse_eml"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 @dataclass(frozen=True)

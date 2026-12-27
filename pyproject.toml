@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "otpsieve"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pull the one-time code (OTP, 2FA, verification or sign-in code) out of an email. Deterministic, stdlib-only, never stores codes."
 readme = "README.md"
 license = "MIT"
