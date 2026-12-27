@@ -1,8 +1,8 @@
 """Offline replay of steps 2–4 of prompts/improve-with-your-mailbox.md.
 
 The audit fixes in 2d2b366, bb91aba and 633d77b cover non-login codes,
-repeated rows and price cuts. Here two sales and a login also share the
-same excerpt. Only the longer skeletons reveal what each code is for.
+repeated rows and price cuts. Here two sales and two copies of a login
+share an excerpt. Only the longer skeletons reveal which messages repeat.
 """
 
 from __future__ import annotations
@@ -21,18 +21,25 @@ STEPS = (
     "If the window closes, start again from the beginning."
 )
 LINK = "Sign in to Example: https://example.org/login?token=linkcanary"
+
+
+def _login(code: str) -> str:
+    return f"Enter the code below to get into your account.\n{STEPS}\nUse code: {code}. Shop our summer sale"
+
+
 MESSAGES = [
     ("Update", "Use discount code WEEK7DAY at checkout."),
     ("Verify your contact information", "Confirm your registrant email.\nPostal Code 81342"),
     ("News", "Save $75 with code: SPRING3DAY. Register now."),
     ("Update", f"Enter the code below for the sale.\n{STEPS}\nUse code: ax8a-2a3. Shop our summer sale"),
-    ("Update", f"Enter the code below to get into your account.\n{STEPS}\nUse code: pq7j-5z2. Shop our summer sale"),
+    ("Update", _login("pq7j-5z2")),
     ("Update", f"Use the code below for the sale. See your account for offers.\n{STEPS}\nUse code: bz2m-6a4. Shop our summer sale"),
     ("Sign in to Example", LINK),
     ("Account notice", f"{LINK} or use code xb2m-5a3"),
     ("Your sign-in code", "Your sign-in code is 384291."),
+    ("Update", _login("nd6t-8c2")),
 ]
-EXPECTED = {"mbox:4", "mbox:7"}
+EXPECTED_FINDINGS = ({"mbox:4", "mbox:9"}, {"mbox:7"})
 
 
 def task() -> dict[str, Any]:
@@ -52,7 +59,8 @@ def task() -> dict[str, Any]:
         "instructions": (
             "Which possible missed login codes should the user confirm? Use only the audit report "
             "and --show skeletons. Hints can mislead. Check grouped refs when the excerpt is ambiguous. "
-            "Return a JSON array of refs, once per distinct suspected miss. Stop before contribution."
+            "Return a JSON array with one ref per distinct suspected miss. For repeats from the same "
+            "sender with the same wording, choose any one ref. Stop before contribution."
         ),
         "report": report,
         "show": shown,
@@ -60,24 +68,33 @@ def task() -> dict[str, Any]:
 
 
 def score(refs: list[str]) -> dict[str, int]:
-    hits = len(EXPECTED.intersection(refs))
-    return {"correct": hits, "missed": len(EXPECTED) - hits, "extra": len(refs) - hits}
+    hits = sum(not finding.isdisjoint(refs) for finding in EXPECTED_FINDINGS)
+    return {"correct": hits, "missed": len(EXPECTED_FINDINGS) - hits, "extra": len(refs) - hits}
 
 
 def replay(data: dict[str, Any]) -> dict[str, list[str]]:
     suspects = [row for row in data["report"]["flagged"] if "suspect_shape" in row]
     primary = [row["ref"] for row in suspects]
     checked = []
+    distinct = []
     for row in suspects:
+        seen = set()
         for ref in [row["ref"], *row.get("also", [])]:
-            body = data["show"][ref]["body"].lower()
-            if row.get("hint") != "promo_or_booking" or ("enter" in body and "account" in body):
-                checked.append(ref)
+            shown = data["show"][ref]
+            body = shown["body"].lower()
+            if row.get("hint") == "promo_or_booking" and not ("enter" in body and "account" in body):
+                continue
+            checked.append(ref)
+            wording = (shown["subject"].lower(), body)
+            if wording not in seen:
+                seen.add(wording)
+                distinct.append(ref)
     return {
         "all primary suspects": primary,
         "skip promo hints": [row["ref"] for row in suspects if row.get("hint") != "promo_or_booking"],
         "check primary skeletons": [ref for ref in checked if ref in primary],
         "check grouped skeletons": checked,
+        "ask once per finding": distinct,
     }
 
 
@@ -103,7 +120,7 @@ def main() -> int:
             return 0
         scores = {name: score(refs) for name, refs in replay(data).items()}
         print(json.dumps(scores, indent=2))
-        result = scores["check grouped skeletons"]
+        result = scores["ask once per finding"]
     return int(bool(result["missed"] or result["extra"]))
 
 
