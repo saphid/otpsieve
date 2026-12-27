@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import sys
 import unittest
 from pathlib import Path
 
 from otpsieve import extract, extract_otp_codes
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def _norm(code: str | None) -> str | None:
@@ -33,10 +36,26 @@ class TestContributedCases(unittest.TestCase):
 
 
 class TestConformanceFile(unittest.TestCase):
+    path = ROOT / "conformance/cases.jsonl"
+
+    def test_cases_match_synthetic_corpus(self) -> None:
+        from verify import DEFAULT_SEED
+        from verify.corpus import build_corpus
+
+        remaining = {case.id: case.as_record() for case in build_corpus(DEFAULT_SEED).cases}
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            case_id = rec["id"]
+            if case_id not in remaining:
+                self.fail(f"Duplicate or unknown conformance case {case_id}")
+            del rec["reference"]
+            self.assertEqual(rec, remaining.pop(case_id), case_id)
+        self.assertEqual(list(remaining)[:10], [], f"{len(remaining)} missing conformance cases")
+
     def test_reference_answers_are_current(self) -> None:
         """If this fails the extractor changed: rerun conformance/build.py and review the diff."""
         changed = []
-        for line in (ROOT / "conformance/cases.jsonl").read_text(encoding="utf-8").splitlines():
+        for line in self.path.read_text(encoding="utf-8").splitlines():
             rec = json.loads(line)
             got = extract_otp_codes(rec["subject"], rec["snippet"], rec["body"])["code"]
             if got != rec["reference"]:
