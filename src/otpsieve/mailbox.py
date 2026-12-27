@@ -54,12 +54,15 @@ def since_seconds(spec: str) -> int:
     return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
+_HEADER_END = re.compile(rb"\r?\n\r?\n")
+
+
 def _headers(raw: bytes) -> email.message.Message:
     """Only the header block: a "From:" line in the body must never count as the sender."""
     from . import _strip_emlx  # Apple Mail .emlx starts with a byte-count line
 
     raw = _strip_emlx(raw)
-    end = re.search(rb"\r?\n\r?\n", raw)
+    end = _HEADER_END.search(raw)
     return email.parser.BytesHeaderParser().parsebytes(raw[: end.end()] if end else raw)
 
 
@@ -74,13 +77,19 @@ def _date_of(raw: bytes) -> dt.datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
 
 
-def _files(root: Path, ref: str | None) -> Iterator[Message]:
+def _files(root: Path, ref: str | None, cutoff: dt.datetime | None) -> Iterator[Message]:
     paths = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.suffix.lower() in (".eml", ".emlx"))
     for p in paths:
         if ref is not None and str(p) != ref:
             continue
-        raw = p.read_bytes()
-        yield Message(str(p), raw, _date_of(raw))
+        with p.open("rb", buffering=0) as fh:
+            prefix = fh.read(8 * 1024) if cutoff else b""
+            have_headers = _HEADER_END.search(prefix) is not None
+            date = _date_of(prefix) if have_headers else None
+            if cutoff and date and date < cutoff:
+                continue
+            raw = prefix + fh.read()
+        yield Message(str(p), raw, date if have_headers else _date_of(raw))
 
 
 def _box_messages(box: mailbox.Mailbox, prefix: str, ref: str | None) -> Iterator[Message]:
@@ -115,7 +124,7 @@ def _iter_local(source: str, *, since: int | None = None, limit: int | None = No
         box = mailbox.mbox(str(path), create=False)
         items = _box_messages(box, "mbox:", ref)
     elif path.exists():
-        items = _files(path, ref)
+        items = _files(path, ref, cutoff)
     else:
         raise FileNotFoundError(source)
     try:
