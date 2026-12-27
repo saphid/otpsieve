@@ -207,6 +207,35 @@ class TestSourcesAuditContribute(unittest.TestCase):
             self.assertEqual(audit(str(path), since=60)["messages"], 0)
         self.assertLess(source.tell(), len(raw))
 
+    def test_since_skips_old_maildir_bodies(self) -> None:
+        folder = self.tmp / "Maildir"
+        box = mailbox.Maildir(folder)
+        self.addCleanup(box.close)
+        raw = b"Date: Mon, 01 Jan 2001 00:00:00 +0000\r\n\r\n" + b"x" * 65536
+        (folder / "cur" / "old").write_bytes(raw)
+        source = io.BytesIO(raw)
+        with mock.patch("builtins.open", return_value=source), mock.patch.object(source, "close"):
+            self.assertEqual(audit(str(folder), since=60)["messages"], 0)
+        self.assertGreater(source.tell(), 0)
+        self.assertLess(source.tell(), len(raw))
+
+    def test_maildir_since_keeps_undated_and_recent_messages_intact(self) -> None:
+        from otpsieve.mailbox import iter_messages
+
+        folder = self.tmp / "Maildir"
+        box = mailbox.Maildir(folder)
+        self.addCleanup(box.close)
+        old = b"Date: Mon, 01 Jan 2001 00:00:00 +0000\n"
+        pad = b"x" * 16384
+        (folder / "cur" / "old").write_bytes(b"X-Pad: " + pad + b"\n" + old + b"\nold")
+        (folder / "new" / "recent").write_bytes(b"Date: Thu, 01 Jan 2099 00:00:00 +0000\n\n" + pad)
+        (folder / "new" / "missing").write_bytes(b"Subject: Notice\n\n" + old + pad)
+        (folder / "new" / "invalid").write_bytes(b"Date: unknown\n\n" + pad)
+        expected = [msg for msg in iter_messages(str(folder)) if msg.ref != "old"]
+        self.assertEqual({msg.ref for msg in expected}, {"recent", "missing", "invalid"})
+        self.assertEqual(list(iter_messages(str(folder), since=60)), expected)
+        self.assertEqual(list(iter_messages(str(folder), since=60, limit=1)), expected[:1])
+
     def test_since_reads_past_long_headers_and_keeps_undated_messages(self) -> None:
         from otpsieve.mailbox import iter_messages
 
