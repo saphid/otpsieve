@@ -245,8 +245,13 @@ def _bulk_fetch(conn: imaplib.IMAP4_SSL, ids: list[str], fields: str) -> list[by
         # imaplib raises for tagged BAD, but returns tagged NO.
         if "command error: BAD" not in str(exc):
             raise
-        return None
-    return parts if status == "OK" else None
+    else:
+        if status == "OK":
+            return parts
+    # A tagged NO or BAD leaves partial FETCH responses queued in imaplib.
+    # Discard them before retrying individual UIDs.
+    conn.response("FETCH")
+    return None
 
 
 def _body_groups(ids: list[str], sizes: dict[str, int]) -> Iterator[list[str]]:
@@ -293,8 +298,10 @@ def _sizes(conn: imaplib.IMAP4_SSL, ids: list[str]) -> dict[str, int]:
     return sizes
 
 
-def _fetch_one(conn: imaplib.IMAP4_SSL, uid: str) -> tuple[bytes, bytes] | None:
+def _fetch_one(conn: imaplib.IMAP4_SSL, uid: str, *, bulk: bool) -> tuple[bytes, bytes] | None:
     typ, parts = conn.uid("FETCH", uid, "(INTERNALDATE BODY.PEEK[])")
+    if bulk and typ == "OK" and parts:
+        return _bodies(parts).get(uid)
     if typ == "OK" and parts and isinstance(parts[0], tuple):
         return parts[0][0], parts[0][1]
     return None
@@ -302,27 +309,28 @@ def _fetch_one(conn: imaplib.IMAP4_SSL, uid: str) -> tuple[bytes, bytes] | None:
 
 def _fetch_recent(conn: imaplib.IMAP4_SSL, search: bytes, cutoff: float,
                   limit: int | None, bulk: bool) -> Iterator[Message]:
+    batching = bulk
     uids = _reverse_uids(search)
     remaining = max(1, limit) if limit else None
     while True:
-        count = min(50, remaining or 50) if bulk else 1
+        count = min(50, remaining or 50) if batching else 1
         ids = list(islice(uids, count))
         if not ids:
             return
         sizes = _sizes(conn, ids) if len(ids) > 1 else {}
         if not sizes:
-            bulk = False
+            batching = False
         for group in _body_groups(ids, sizes):
             bodies = {}
-            if bulk and len(group) > 1:
+            if batching and len(group) > 1:
                 parts = _bulk_fetch(conn, group, "(UID INTERNALDATE BODY.PEEK[])")
                 if parts is None:
-                    bulk = False
+                    batching = False
                 else:
                     bodies = _bodies(parts)
                     del parts
             for uid in group:
-                fetched = bodies.pop(uid, None) or _fetch_one(conn, uid)
+                fetched = bodies.pop(uid, None) or _fetch_one(conn, uid, bulk=bulk)
                 if fetched is None:
                     continue
                 meta, raw = fetched
@@ -354,7 +362,12 @@ def _recent(url: str, since: int, limit: int | None, *, bulk: bool) -> Iterator[
         try:
             conn.logout()
         except (imaplib.IMAP4.error, OSError):
-            pass
+            if bulk:
+                # logout() can raise before it reaches shutdown() on a broken connection.
+                try:
+                    conn.shutdown()
+                except OSError:
+                    pass
 
 
 def _from_domain(raw: bytes) -> str:

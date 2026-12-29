@@ -49,6 +49,9 @@ class Newsletters:
         self.max_bytes = max(self.max_bytes, total)
         return "OK", parts
 
+    def response(self, code):
+        return code, [None]
+
     def logout(self):
         self.closed = True
 

@@ -1,4 +1,5 @@
 import imaplib
+import io
 import unittest
 from unittest.mock import patch
 
@@ -108,3 +109,82 @@ class TestBulkTransport(unittest.TestCase):
                     self.assertRaises(type(error)):
                 self.read(server)
             self.assertTrue(server.closed)
+
+
+class WireMailbox(imaplib.IMAP4):
+    """Script only the I/O. imaplib builds commands and parses the actual wire bytes."""
+
+    def __init__(self, *replies):
+        self.commands = []
+        self.replies = iter([
+            b"* CAPABILITY IMAP4rev1\r\n@ OK ready\r\n",
+            b"* 2 EXISTS\r\n@ OK selected\r\n",
+            b"* SEARCH 11 22\r\n@ OK found\r\n",
+            *replies,
+            b"* BYE closing\r\n@ OK done\r\n",
+        ])
+        super().__init__()
+        self.select(readonly=True)
+
+    def open(self, *args):
+        self.stream = io.BytesIO(b"* PREAUTH offline\r\n")
+
+    def send(self, data):
+        tag, command = data.rstrip().split(b" ", 1)
+        self.commands.append(command)
+        self.stream = io.BytesIO(next(self.replies).replace(b"@", tag))
+
+    def read(self, size):
+        return self.stream.read(size)
+
+    def readline(self):
+        return self.stream.readline()
+
+    def shutdown(self):
+        self.stream.close()
+
+
+class TestWireTransport(unittest.TestCase):
+    sizes = b"* 1 FETCH (UID 11 RFC822.SIZE 1)\r\n* 2 FETCH (RFC822.SIZE 1 UID 22)\r\n@ OK sizes\r\n"
+    first = b'* 1 FETCH (UID 11 INTERNALDATE "18-Dec-2099 10:00:00 +0000" BODY[] {1}\r\nA)\r\n'
+    second = b'* 2 FETCH (BODY[] {1}\r\nB INTERNALDATE "19-Dec-2099 10:00:00 +0000" UID 22)\r\n'
+
+    def read(self, server):
+        with patch("otpsieve.mailbox.imap_connect", return_value=(server, "INBOX")):
+            return list(iter_messages("imaps://offline.invalid", since=600))
+
+    def test_literal_order_and_dates(self):
+        server = WireMailbox(self.sizes, self.first + self.second + b"@ OK bodies\r\n")
+        messages = self.read(server)
+        self.assertEqual([(m.ref, m.raw, m.date.day) for m in messages], [("uid:22", b"B", 19), ("uid:11", b"A", 18)])
+        self.assertEqual(server.commands[-2], b"UID FETCH 22,11 (UID INTERNALDATE BODY.PEEK[])")
+        self.assertTrue(server.stream.closed)
+
+    def test_partial_rejection_does_not_leak_into_next_fetch(self):
+        for status in (b"NO", b"BAD"):
+            with self.subTest(status=status):
+                server = WireMailbox(self.sizes, self.first + b"@ " + status + b" refused\r\n",
+                                     self.second + b"@ OK one\r\n", self.first + b"@ OK two\r\n")
+                messages = self.read(server)
+                self.assertEqual([(m.ref, m.raw) for m in messages], [("uid:22", b"B"), ("uid:11", b"A")])
+                self.assertEqual(messages[0].date.day, 19)
+                self.assertTrue(server.stream.closed)
+
+    def test_eof_during_fetch_and_logout(self):
+        server = WireMailbox(self.sizes, b"* 1 FETCH (BODY[] {3}\r\nA", b"")
+        with self.assertRaises(imaplib.IMAP4.abort):
+            self.read(server)
+        self.assertEqual(server.commands[-1], b"LOGOUT")
+        self.assertTrue(server.stream.closed)
+
+    def test_rejected_literal_cannot_resurrect_vanished_uid(self):
+        server = WireMailbox(self.sizes, self.second + b"@ NO refused\r\n",
+                             b"@ OK vanished\r\n", self.first + b"@ OK one\r\n")
+        self.assertEqual([m.ref for m in self.read(server)], ["uid:11"])
+
+    def test_single_lookup_skips_metadata(self):
+        server = WireMailbox(self.second + b"@ OK one\r\n")
+        with patch("otpsieve.mailbox.imap_connect", return_value=(server, "INBOX")):
+            message, = iter_messages("imaps://offline.invalid", limit=1)
+        self.assertEqual((message.ref, message.raw), ("uid:22", b"B"))
+        self.assertEqual(server.commands[3:], [b"UID FETCH 22 (INTERNALDATE BODY.PEEK[])", b"LOGOUT"])
