@@ -89,10 +89,15 @@ def _html_text(parts: list[EmailMessage]) -> str:
 
 def _strip_emlx(raw: bytes) -> bytes:
     """Apple Mail ``.emlx``: a byte-count line, the RFC 822 message, then a plist. Keep the message."""
-    first, sep, rest = raw.partition(b"\n")
-    if sep and first.strip().isdigit() and len(first.strip()) <= 12:
-        return rest[: int(first.strip())]
-    return raw
+    # Splitting off the remainder would copy the entire body even for ordinary mail.
+    newline = raw.find(b"\n")
+    if newline < 0:
+        return raw
+    count = raw[:newline].strip()
+    if len(count) > 12 or not count.isdigit():
+        return raw
+    start = newline + 1
+    return raw[start : start + int(count)]
 
 
 def _parse(raw: bytes | str) -> tuple[str, str, list[EmailMessage]]:
