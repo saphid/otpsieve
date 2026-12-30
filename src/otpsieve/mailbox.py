@@ -23,6 +23,7 @@ import ssl
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -133,7 +134,7 @@ def _box_messages(box: mailbox.Mailbox, prefix: str, ref: str | None, cutoff: dt
 def iter_messages(source: str, *, since: int | None = None, limit: int | None = None) -> Iterator[Message]:
     """Messages from ``source``, newest-first for IMAP, file order otherwise. ``since`` is in seconds."""
     if source.startswith(("imap://", "imaps://")):
-        yield from imap_recent(source, since=since or 30 * 86400, limit=limit)
+        yield from _recent(source, since or 30 * 86400, limit, bulk=limit != 1)
         return
     yield from _iter_local(source, since=since, limit=limit)
 
@@ -224,33 +225,149 @@ def _imap_utf7(name: str) -> str:
     return "".join(out)
 
 
+def _reverse_uids(search: bytes) -> Iterator[str]:
+    # imaplib already buffers SEARCH. Avoid a second mailbox-sized list of bytes objects.
+    end = len(search)
+    while end > 0:
+        start = search.rfind(b" ", 0, end) + 1
+        uid = search[start:end]
+        if uid.isdigit():
+            yield uid.decode()
+        end = start - 1
+
+
+def _bulk_fetch(conn: imaplib.IMAP4_SSL, ids: list[str], fields: str) -> list[bytes | tuple[bytes, bytes]] | None:
+    try:
+        status, parts = conn.uid("FETCH", ",".join(ids), fields)
+    except imaplib.IMAP4.abort:
+        raise
+    except imaplib.IMAP4.error as exc:
+        # imaplib raises for tagged BAD, but returns tagged NO.
+        if "command error: BAD" not in str(exc):
+            raise
+    else:
+        if status == "OK":
+            return parts
+    # A tagged NO or BAD leaves partial FETCH responses queued in imaplib.
+    # Discard them before retrying individual UIDs.
+    conn.response("FETCH")
+    return None
+
+
+def _body_groups(ids: list[str], sizes: dict[str, int]) -> Iterator[list[str]]:
+    # imaplib buffers every literal until FETCH completes. Oversized messages go alone.
+    budget = 1024 * 1024
+    group: list[str] = []
+    total = 0
+    for uid in ids:
+        size = sizes.get(uid, budget + 1)
+        if group and total + size > budget:
+            yield group
+            group, total = [], 0
+        group.append(uid)
+        total += size
+    if group:
+        yield group
+
+
+def _bodies(parts: list[bytes | tuple[bytes, bytes]]) -> dict[str, tuple[bytes, bytes]]:
+    bodies = {}
+    for i, part in enumerate(parts):
+        if not isinstance(part, tuple):
+            continue
+        meta, raw = part
+        # imaplib splits the FETCH record at the literal. UID and INTERNALDATE
+        # can be on either side. Never associate a body by response order.
+        tail = parts[i + 1] if i + 1 < len(parts) else None
+        if isinstance(tail, bytes) and tail.startswith(b" "):
+            meta += tail
+        match = re.search(rb"\bUID (\d+)\b", meta, re.I)
+        if match:
+            bodies[match[1].decode()] = (meta, raw)
+    return bodies
+
+
+def _sizes(conn: imaplib.IMAP4_SSL, ids: list[str]) -> dict[str, int]:
+    sizes = {}
+    for line in _bulk_fetch(conn, ids, "(UID RFC822.SIZE)") or ():
+        if isinstance(line, bytes):
+            uid = re.search(rb"\bUID (\d+)\b", line, re.I)
+            size = re.search(rb"\bRFC822\.SIZE (\d+)\b", line, re.I)
+            if uid and size:
+                sizes[uid[1].decode()] = int(size[1])
+    return sizes
+
+
+def _fetch_one(conn: imaplib.IMAP4_SSL, uid: str, *, bulk: bool) -> tuple[bytes, bytes] | None:
+    typ, parts = conn.uid("FETCH", uid, "(INTERNALDATE BODY.PEEK[])")
+    if bulk and typ == "OK" and parts:
+        return _bodies(parts).get(uid)
+    if typ == "OK" and parts and isinstance(parts[0], tuple):
+        return parts[0][0], parts[0][1]
+    return None
+
+
+def _fetch_recent(conn: imaplib.IMAP4_SSL, search: bytes, cutoff: float,
+                  limit: int | None, bulk: bool) -> Iterator[Message]:
+    batching = bulk
+    uids = _reverse_uids(search)
+    remaining = max(1, limit) if limit else None
+    while True:
+        count = min(50, remaining or 50) if batching else 1
+        ids = list(islice(uids, count))
+        if not ids:
+            return
+        sizes = _sizes(conn, ids) if len(ids) > 1 else {}
+        if not sizes:
+            batching = False
+        for group in _body_groups(ids, sizes):
+            bodies = {}
+            if batching and len(group) > 1:
+                parts = _bulk_fetch(conn, group, "(UID INTERNALDATE BODY.PEEK[])")
+                if parts is None:
+                    batching = False
+                else:
+                    bodies = _bodies(parts)
+                    del parts
+            for uid in group:
+                fetched = bodies.pop(uid, None) or _fetch_one(conn, uid, bulk=bulk)
+                if fetched is None:
+                    continue
+                meta, raw = fetched
+                got = imaplib.Internaldate2tuple(meta)
+                when = dt.datetime.fromtimestamp(time.mktime(got), dt.UTC) if got else _date_of(raw)
+                if when and when.timestamp() < cutoff:
+                    continue
+                yield Message(f"uid:{uid}", raw, when)
+                if remaining is not None:
+                    remaining -= 1
+                    if not remaining:
+                        return
+
+
 def imap_recent(url: str, *, since: int, limit: int | None = None) -> Iterator[Message]:
     """Messages received in the last ``since`` seconds, newest first, fetched with BODY.PEEK (stays unread)."""
+    yield from _recent(url, since, limit, bulk=False)
+
+
+def _recent(url: str, since: int, limit: int | None, *, bulk: bool) -> Iterator[Message]:
     conn, _ = imap_connect(url)
     try:
         day = (dt.datetime.now(dt.UTC) - dt.timedelta(seconds=since)).strftime("%d-%b-%Y")
         typ, data = conn.uid("SEARCH", None, f"SINCE {day}")  # type: ignore[arg-type]
-        uids = data[0].split() if typ == "OK" and data and data[0] else []
+        search = data[0] if typ == "OK" and data and data[0] else b""
         cutoff = time.time() - since
-        n = 0
-        for uid in reversed(uids):
-            typ, parts = conn.uid("FETCH", uid.decode(), "(INTERNALDATE BODY.PEEK[])")
-            if typ != "OK" or not parts or not isinstance(parts[0], tuple):
-                continue
-            meta, raw = parts[0][0], parts[0][1]
-            got = imaplib.Internaldate2tuple(meta)
-            when = dt.datetime.fromtimestamp(time.mktime(got), dt.UTC) if got else _date_of(raw)
-            if when and when.timestamp() < cutoff:
-                continue
-            yield Message(f"uid:{uid.decode()}", raw, when)
-            n += 1
-            if limit and n >= limit:
-                return
+        yield from _fetch_recent(conn, search, cutoff, limit, bulk)
     finally:
         try:
             conn.logout()
         except (imaplib.IMAP4.error, OSError):
-            pass
+            if bulk:
+                # logout() can raise before it reaches shutdown() on a broken connection.
+                try:
+                    conn.shutdown()
+                except OSError:
+                    pass
 
 
 def _from_domain(raw: bytes) -> str:
